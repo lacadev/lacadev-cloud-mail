@@ -1,0 +1,47 @@
+name = "cloud-mail"
+main = "src/index.js"
+compatibility_date = "2025-06-04"
+keep_vars = true
+
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "db"			# D1 database binding name, cannot be modified by default
+database_name = "cloud-mail-db"		# D1 database name
+database_id = "8b337edb-4cfb-45d8-9256-87aca115aa26"		# D1 database ID
+
+[[kv_namespaces]]
+binding = "kv"			# KV binding name, cannot be modified by default
+id = "bdba7196b2c84bd7b1900ca8287659d3"					# KV namespace ID
+
+[[r2_buckets]]
+binding = "r2"			# R2 bucket binding name, cannot be modified by default
+bucket_name = "cloud-mail-r2"		# R2 bucket name
+
+[[send_email]]
+name = "email"			# CF Mail Send, used with priority after configuration
+
+[ai]
+binding = "ai"
+
+[assets]
+binding = "assets"		# Static assets binding name, cannot be modified by default
+directory = "./dist"	# Build output directory of the frontend Vue project, default: dist
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+[triggers]
+crons = ["*/30 * * * *", "0 16 * * *"]	# Refresh analysis cache every 30 minutes, run daily tasks at 12:00 AM (16:00 UTC) every day
+
+
+[vars]
+ai_model = ""			# AI model, defaults to @cf/meta/llama-3.1-8b-instruct if left blank
+analysis_cache = false			# Whether to enable analysis data caching
+orm_log = false			# Whether to log SQL queries
+domain = ["lacadev.com"]				# Multiple mail domains can be configured. Example: ["example1.com","example2.com"]
+admin = "admin@lacadev.com"				# Admin email address. Example: admin@example.com
+jwt_secret = "mooms.dev@230894!2024"			# JWT secret key, can be any random string
+
+[build]
+command = "pnpm --prefix ../mail-vue install && pnpm --prefix ../mail-vue run build"
