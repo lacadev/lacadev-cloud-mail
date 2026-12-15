@@ -342,7 +342,22 @@ const en = {
     searchUser: 'Search by user',
     searchEmail: 'Search by Email',
     searchSender: 'Search by Sender',
-    userEmail: 'Email Address'
+    userEmail: 'Email Address',
+    languageEn: 'English',
+    languageVi: 'Tiếng Việt',
+    dayjsLocale: 'en',
+    justNow: 'Just now',
+    minutesAgo: '{n} min ago',
+    hourAgo: '1 hour ago',
+    yesterdayAt: 'Yesterday {time}',
+    fmtTime: 'hh:mm A',
+    fmtDate: 'MMM D',
+    fmtDateYear: 'MMM D, YYYY',
+    fmtDateNum: 'YYYY/MM/DD',
+    fmtDateTime: 'MMM D, HH:mm',
+    fmtDateTimeYear: 'MMM D, YYYY HH:mm',
+    fmtDetail: 'ddd, MMM D, h:mm A',
+    fmtDetailYear: 'ddd, MMM D, YYYY, h:mm A'
 }
 
 export default en

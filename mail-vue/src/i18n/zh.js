@@ -342,6 +342,21 @@ const zh = {
     searchUser: '搜索用户',
     searchEmail: '搜索邮箱',
     searchSender: '搜索发件人',
-    userEmail: '用户邮箱'
+    userEmail: '用户邮箱',
+    languageEn: 'English',
+    languageVi: 'Tiếng Việt',
+    dayjsLocale: 'zh-cn',
+    justNow: '几秒前',
+    minutesAgo: '{n}分钟前',
+    hourAgo: '1小时前',
+    yesterdayAt: '昨天 {time}',
+    fmtTime: 'HH:mm',
+    fmtDate: 'M月D日',
+    fmtDateYear: 'YYYY年M月D日',
+    fmtDateNum: 'YYYY/M/D',
+    fmtDateTime: 'M月D日 HH:mm',
+    fmtDateTimeYear: 'YYYY年M月D日 HH:mm',
+    fmtDetail: 'YYYY年M月D日 ddd AH:mm',
+    fmtDetailYear: 'YYYY年M月D日 ddd AH:mm'
 }
 export default zh
