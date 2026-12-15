@@ -162,6 +162,7 @@ const handleResize = () => {
 
 .main-view {
   background: var(--el-bg-color);
+  min-width: 0;
 }
 
 

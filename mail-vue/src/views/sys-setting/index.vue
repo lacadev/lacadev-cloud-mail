@@ -66,9 +66,11 @@
                   <span>{{ $t('emailPrefix') }}</span>
                 </div>
                 <div class="forward">
-                  <el-button class="opt-button" size="small" type="primary" @click="openEmailPrefix">
-                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
-                  </el-button>
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('configure')" @click="openEmailPrefix">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
             </div>
@@ -82,9 +84,11 @@
                 <div class="title-item"><span>{{ $t('websiteTitle') }}</span></div>
                 <div class="email-title">
                   <span>{{ setting.title }}</span>
-                  <el-button class="opt-button" size="small" type="primary" @click="editTitleShow = true">
-                    <Icon icon="lsicon:edit-outline" width="16" height="16"/>
-                  </el-button>
+                  <el-tooltip :content="$t('edit')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('edit')" @click="editTitleShow = true">
+                      <Icon icon="lsicon:edit-outline" width="15" height="15"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
               <div class="setting-item">
@@ -118,12 +122,16 @@
                     </template>
                   </el-image>
                   <div class="background-btn">
-                    <el-button class="opt-button" size="small" type="primary" @click="openSetBackground">
-                      <Icon icon="lsicon:edit-outline" width="16" height="16"/>
-                    </el-button>
-                    <el-button class="opt-button" size="small" type="primary" @click="delBackground">
-                      <Icon icon="material-symbols:delete-outline-rounded" width="16" height="16"/>
-                    </el-button>
+                    <el-tooltip :content="$t('edit')" placement="top" :show-after="300">
+                      <el-button class="opt-button" size="small" :aria-label="$t('edit')" @click="openSetBackground">
+                        <Icon icon="lsicon:edit-outline" width="15" height="15"/>
+                      </el-button>
+                    </el-tooltip>
+                    <el-tooltip :content="$t('delete')" placement="top" :show-after="300">
+                      <el-button class="opt-button" size="small" :aria-label="$t('delete')" @click="delBackground">
+                        <Icon icon="material-symbols:delete-outline-rounded" width="15" height="15"/>
+                      </el-button>
+                    </el-tooltip>
                   </div>
                 </div>
               </div>
@@ -188,24 +196,27 @@
                 <div v-if="setting.hasCfEmail">
                   <span>{{ $t('enabled') }}</span>
                 </div>
-                <div v-else>
-                  <el-button class="opt-button" style="margin-top: 0" @click="openResendList" size="small"
-                             type="primary">
-                    <Icon icon="ic:round-list" width="18" height="18"/>
-                  </el-button>
-                  <el-button class="opt-button" style="margin-top: 0" @click="openResendForm" size="small"
-                             type="primary">
-                    <Icon icon="material-symbols:add-rounded" width="16" height="16"/>
-                  </el-button>
+                <div v-else class="opt-group">
+                  <el-tooltip :content="$t('viewList')" placement="top" :show-after="300">
+                    <el-button class="opt-button" @click="openResendList" size="small" :aria-label="$t('viewList')">
+                      <Icon icon="ic:round-list" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
+                  <el-tooltip :content="$t('add')" placement="top" :show-after="300">
+                    <el-button class="opt-button" @click="openResendForm" size="small" :aria-label="$t('add')">
+                      <Icon icon="material-symbols:add-rounded" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
               <div class="setting-item">
                 <div><span>{{ $t('blackList') }}</span></div>
                 <div>
-                  <el-button class="opt-button" style="margin-top: 0" @click="openBlackListForm" size="small"
-                             type="primary">
-                    <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
-                  </el-button>
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" @click="openBlackListForm" size="small" :aria-label="$t('configure')">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
             </div>
@@ -224,9 +235,11 @@
                 </div>
                 <div class="r2domain">
                   <span>{{ setting.r2Domain || '' }}</span>
-                  <el-button class="opt-button" size="small" type="primary" @click="r2DomainShow = true">
-                    <Icon icon="lsicon:edit-outline" width="16" height="16"/>
-                  </el-button>
+                  <el-tooltip :content="$t('edit')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('edit')" @click="r2DomainShow = true">
+                      <Icon icon="lsicon:edit-outline" width="15" height="15"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
               <div class="setting-item">
@@ -234,9 +247,11 @@
                   <span>{{ $t('s3Configuration') }}</span>
                 </div>
                 <div class="r2domain">
-                  <el-button class="opt-button" size="small" type="primary" @click="addS3Show = true">
-                    <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
-                  </el-button>
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('configure')" @click="addS3Show = true">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
               <div class="setting-item">
@@ -259,27 +274,33 @@
                 <div><span>{{ $t('tgBot') }}</span></div>
                 <div class="forward">
                   <span>{{ setting.tgBotStatus === 0 ? $t('enabled') : $t('disabled') }}</span>
-                  <el-button class="opt-button" size="small" type="primary" @click="openTgSetting">
-                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
-                  </el-button>
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('configure')" @click="openTgSetting">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
               <div class="setting-item">
                 <div><span>{{ $t('otherEmail') }}</span></div>
                 <div class="forward">
                   <span>{{ setting.forwardStatus === 0 ? $t('enabled') : $t('disabled') }}</span>
-                  <el-button class="opt-button" size="small" type="primary" @click="openThirdEmailSetting">
-                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
-                  </el-button>
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('configure')" @click="openThirdEmailSetting">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
               <div class="setting-item">
                 <div><span>{{ $t('forwardingRules') }}</span></div>
                 <div class="forward">
                   <span>{{ setting.ruleType === 0 ? $t('forwardAll') : $t('rules') }}</span>
-                  <el-button class="opt-button" size="small" type="primary" @click="openForwardRules">
-                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
-                  </el-button>
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('configure')" @click="openForwardRules">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
             </div>
@@ -291,10 +312,12 @@
             <div class="card-content">
               <div class="setting-item">
                 <div><span>{{ $t('signUpVerification') }}</span></div>
-                <div>
-                  <el-button class="opt-button" size="small" type="primary" @click="openRegVerifyCount">
-                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
-                  </el-button>
+                <div class="opt-group">
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('configure')" @click="openRegVerifyCount">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                   <el-select
                       @change="change"
                       :style="`width: ${ locale === 'zh' ? 80 : 100 }px;`"
@@ -310,10 +333,12 @@
               </div>
               <div class="setting-item">
                 <div><span>{{ $t('addEmailVerification') }}</span></div>
-                <div>
-                  <el-button class="opt-button" size="small" type="primary" @click="openAddVerifyCount">
-                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
-                  </el-button>
+                <div class="opt-group">
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('configure')" @click="openAddVerifyCount">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                   <el-select
                       @change="change"
                       :style="`width: ${ locale === 'zh' ? 80 : 100 }px;`"
@@ -331,18 +356,22 @@
                 <div><span>Site Key</span></div>
                 <div class="bot-verify">
                   <span>{{ setting.siteKey }}</span>
-                  <el-button class="opt-button" size="small" type="primary" @click="turnstileShow = true">
-                    <Icon icon="lsicon:edit-outline" width="16" height="16"/>
-                  </el-button>
+                  <el-tooltip :content="$t('edit')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('edit')" @click="turnstileShow = true">
+                      <Icon icon="lsicon:edit-outline" width="15" height="15"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
               <div class="setting-item">
                 <div><span>Secret Key</span></div>
                 <div class="bot-verify">
                   <span> {{ setting.secretKey }} </span>
-                  <el-button class="opt-button" size="small" type="primary" @click="turnstileShow = true">
-                    <Icon icon="lsicon:edit-outline" width="16" height="16"/>
-                  </el-button>
+                  <el-tooltip :content="$t('edit')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('edit')" @click="turnstileShow = true">
+                      <Icon icon="lsicon:edit-outline" width="15" height="15"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
             </div>
@@ -355,17 +384,21 @@
                 <div><span>{{ $t('noticePopup') }}</span></div>
                 <div class="forward">
                   <span>{{ setting.notice === 0 ? $t('enabled') : $t('disabled') }}</span>
-                  <el-button class="opt-button" size="small" type="primary" @click="openNoticePopupSetting">
-                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
-                  </el-button>
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('configure')" @click="openNoticePopupSetting">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
               <div class="setting-item">
                 <div><span>{{ $t('popUp') }}</span></div>
                 <div class="forward">
-                  <el-button class="opt-button" size="small" type="primary" @click="openNoticePopup">
-                    <Icon icon="mynaui:click-solid" width="18" height="18"/>
-                  </el-button>
+                  <el-tooltip :content="$t('popUp')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('popUp')" @click="openNoticePopup">
+                      <Icon icon="mynaui:click-solid" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
             </div>
@@ -384,9 +417,11 @@
               <div class="setting-item">
                 <div><span>{{ $t('codeRecognitionRules') }}</span></div>
                 <div class="forward">
-                  <el-button class="opt-button" size="small" type="primary" @click="openAiCodeFilter">
-                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
-                  </el-button>
+                  <el-tooltip :content="$t('configure')" placement="top" :show-after="300">
+                    <el-button class="opt-button" size="small" :aria-label="$t('configure')" @click="openAiCodeFilter">
+                      <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
             </div>
@@ -635,6 +670,9 @@
       </el-dialog>
       <el-dialog class="resend-table" v-model="showResendList" :title="$t('resendTokenList')">
         <el-table :data="resendList">
+          <template #empty>
+            <EmptyState icon="ic:round-list" :title="$t('noData')" />
+          </template>
           <el-table-column :min-width="emailColumnWidth" property="key" :label="$t('domain')"
                            :show-overflow-tooltip="true"/>
           <el-table-column :width="tokenColumnWidth" property="value" label="Token" fixed="right"
@@ -823,6 +861,7 @@ import {storeToRefs} from "pinia";
 import {debounce} from 'lodash-es'
 import {isDomain, isEmail} from "@/utils/verify-utils.js";
 import loading from "@/components/loading/index.vue";
+import EmptyState from "@/components/empty-state/index.vue";
 import {getTextWidth} from "@/utils/text.js";
 import {fileToBase64} from "@/utils/file-utils.js"
 import {useI18n} from 'vue-i18n';
@@ -1585,7 +1624,7 @@ function editSetting(settingForm, refreshStatus = true) {
   padding: 20px;
   gap: 20px;
   @media (max-width: 500px) {
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
   @media (max-width: 1023px) {
     gap: 15px;
@@ -1616,18 +1655,19 @@ function editSetting(settingForm, refreshStatus = true) {
 
 .settings-card {
   background-color: var(--el-bg-color);
-  border-radius: 8px;
-  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  border: 1px solid var(--el-border-color-light);
   transition: all 300ms;
   overflow: hidden;
+  min-width: 0;
 }
 
 
 .card-title {
   font-size: 15px;
-  font-weight: bold;
-  padding: 10px 20px;
-  border-bottom: 1px solid var(--el-border-color);
+  font-weight: 600;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--el-border-color-light);
 }
 
 .card-content {
@@ -1873,7 +1913,23 @@ function editSetting(settingForm, refreshStatus = true) {
 }
 
 .opt-button {
-  width: fit-content !important;
+  min-width: 32px !important;
+  min-height: 32px !important;
+  height: 32px !important;
+  padding: 0 8px !important;
+  width: auto !important;
+  @media (max-width: 767px) {
+    min-width: 40px !important;
+    min-height: 40px !important;
+    height: 40px !important;
+  }
+}
+
+.opt-group {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .email-prefix {
@@ -2014,7 +2070,6 @@ form .el-button {
 :deep(.el-button--small) {
   margin-top: 2px !important;
   margin-bottom: 2px !important;
-  height: 24px;
 }
 
 :deep(.el-select__wrapper) {

@@ -1,27 +1,56 @@
 <template>
   <div class="account-box">
     <div class="head-opt">
-      <Icon v-perm="'account:add'" class="icon add" icon="ion:add-outline" width="23" height="23" @click="add"/>
-      <Icon class="icon refresh" icon="ion:reload" width="18" height="18" @click="refresh"/>
+      <el-tooltip v-if="hasPerm('account:add')" :content="$t('addAccount')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn add" :aria-label="$t('addAccount')" @click="add">
+          <Icon icon="ion:add-outline" width="21" height="21" />
+        </button>
+      </el-tooltip>
+      <el-tooltip :content="$t('refresh')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn refresh" :aria-label="$t('refresh')" @click="refresh">
+          <Icon icon="ion:reload" width="17" height="17" />
+        </button>
+      </el-tooltip>
     </div>
     <el-scrollbar class="scrollbar" ref="scrollbarRef">
       <div v-infinite-scroll="getAccountList" :infinite-scroll-distance="600" :infinite-scroll-immediate="false">
-        <el-card class="item" :class="itemBg(item.accountId)" v-for="(item, index) in accounts" :key="item.accountId"
+        <el-card shadow="never" class="item" :class="itemBg(item.accountId)" v-for="(item, index) in accounts" :key="item.accountId"
                  @click="changeAccount(item)">
           <div class="account">
             {{ item.email }}
           </div>
           <div class="opt">
             <div class="send-email" @click.stop>
-              <Icon @click="setAllReceive(item)" v-if="!item.allReceive" icon="eva:email-fill" width="22" height="22" color="#fccb1a"/>
-              <Icon @click="setAllReceive(item)" v-else icon="flat-color-icons:folder" width="22" height="22" color="#23c4f1" />
+              <el-tooltip :content="item.allReceive ? $t('allReceiveOn') : $t('allReceiveOff')" placement="top" :show-after="300">
+                <button
+                    type="button"
+                    class="icon-btn acc-icon-btn"
+                    :class="{ 'is-active': item.allReceive }"
+                    :aria-label="item.allReceive ? $t('allReceiveOn') : $t('allReceiveOff')"
+                    @click="setAllReceive(item)"
+                >
+                  <Icon v-if="!item.allReceive" icon="mdi:email-outline" width="18" height="18" />
+                  <Icon v-else icon="mdi:inbox-full-outline" width="18" height="18" />
+                </button>
+              </el-tooltip>
             </div>
             <div class="settings" @click.stop>
-              <Icon icon="fluent-color:clipboard-24" width="22" height="22" @click.stop="copyAccount(item.email)"/>
-              <Icon icon="fluent:settings-24-filled" width="21" height="21" color="#909399"
-                    v-if="showNullSetting(item)"/>
-              <el-dropdown v-else>
-                <Icon icon="fluent:settings-24-filled" width="21" height="21" color="#909399"/>
+              <el-tooltip :content="$t('copyEmailAddress')" placement="top" :show-after="300">
+                <button type="button" class="icon-btn acc-icon-btn" :aria-label="$t('copyEmailAddress')" @click.stop="copyAccount(item.email)">
+                  <Icon icon="mdi:content-copy" width="16" height="16" />
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="showNullSetting(item)" :content="$t('moreActions')" placement="top" :show-after="300">
+                <button type="button" class="icon-btn acc-icon-btn" :aria-label="$t('moreActions')" disabled>
+                  <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                </button>
+              </el-tooltip>
+              <el-dropdown v-else trigger="click">
+                <el-tooltip :content="$t('moreActions')" placement="top" :show-after="300">
+                  <button type="button" class="icon-btn acc-icon-btn" :aria-label="$t('moreActions')">
+                    <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                  </button>
+                </el-tooltip>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item v-if="hasPerm('email:send')" @click="openSetName(item)">{{ $t('rename') }}</el-dropdown-item>
@@ -70,7 +99,7 @@
           <div>{{ $t('noMoreData') }}</div>
         </div>
         <div class="empty" v-if="noLoading && accounts.length === 0">
-          <el-empty :description="$t('noMessagesFound')"/>
+          <EmptyState icon="mdi:email-outline" :title="$t('noMessagesFound')" />
         </div>
       </div>
 
@@ -127,6 +156,7 @@
 </template>
 <script setup>
 import {Icon} from "@iconify/vue";
+import EmptyState from "@/components/empty-state/index.vue";
 import {computed, nextTick, reactive, ref, watch} from "vue";
 import {
   accountList,
@@ -510,15 +540,10 @@ function submit() {
   })
 }
 </script>
-<style>
-path[fill="#ffdda1"] {
-  fill: #ffdd7d;
-}
-</style>
 <style scoped lang="scss">
 .account-box {
 
-  border-right: 1px solid var(--el-border-color) !important;
+  border-right: 1px solid var(--el-border-color-light) !important;
   background-color: var(--el-bg-color);
   height: 100%;
   overflow: hidden;
@@ -526,31 +551,16 @@ path[fill="#ffdda1"] {
   .head-opt {
     display: flex;
     align-items: center;
-    height: 38px;
+    gap: 4px;
+    height: 44px;
     box-shadow: var(--header-actions-border);
-    padding-left: 10px;
-    padding-right: 10px;
-
-    .icon {
-      cursor: pointer;
-    }
-
-    .refresh {
-      margin-left: 10px;
-    }
-
-    .add {
-      margin-left: 2px;
-    }
-
-    .head-opt:not(.add) .refresh {
-      margin-left: 5px;
-    }
+    padding-left: 8px;
+    padding-right: 8px;
   }
 
   .scrollbar {
     width: 100%;
-    height: calc(100% - 38px);
+    height: calc(100% - 44px);
     overflow: auto;
     @media (max-width: 767px) {
       height: calc(100% - 98px);
@@ -579,16 +589,23 @@ path[fill="#ffdda1"] {
 
   .item {
     background-color: var(--el-bg-color);
-    border-radius: 8px;
-    padding: 12px 10px;
-    margin-bottom: 10px;
+    border-radius: 6px;
+    border: 1px solid var(--el-border-color-light);
+    box-shadow: none;
+    padding: 10px 10px 6px;
+    margin-bottom: 8px;
     margin-left: 10px;
     margin-right: 10px;
     cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+
+    &:hover {
+      background-color: var(--el-fill-color-lighter);
+    }
 
     .account {
       font-weight: 600;
-      margin-bottom: 20px;
+      margin-bottom: 8px;
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
@@ -597,13 +614,21 @@ path[fill="#ffdda1"] {
     .opt {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       font-size: 12px;
-      color: #888;
+      color: var(--el-text-color-secondary);
+
+      .acc-icon-btn {
+        color: var(--el-text-color-secondary);
+        &.is-active {
+          color: var(--laca-accent);
+        }
+      }
 
       .settings {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 2px;
       }
 
       .send-email {
@@ -622,7 +647,8 @@ path[fill="#ffdda1"] {
   }
 
   .item-choose {
-    background: var(--choose-account-background);
+    background: var(--el-fill-color-light);
+    border-left: 2px solid var(--laca-accent);
   }
 }
 

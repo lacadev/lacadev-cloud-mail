@@ -1,8 +1,16 @@
 <template>
   <div class="perm-box">
     <div class="header-actions">
-      <Icon class="icon" icon="ion:add-outline" width="23" height="23" @click="openAddRole"/>
-      <Icon class="icon" icon="ion:reload" width="18" height="18" @click="refresh"/>
+      <el-tooltip :content="$t('addRoleTitle')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('addRoleTitle')" @click="openAddRole">
+          <Icon icon="ion:add-outline" width="21" height="21" />
+        </button>
+      </el-tooltip>
+      <el-tooltip :content="$t('refresh')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('refresh')" @click="refresh">
+          <Icon icon="ion:reload" width="17" height="17" />
+        </button>
+      </el-tooltip>
     </div>
     <el-scrollbar class="perm-scrollbar">
       <div class="loading" :class="tableLoading ? 'loading-show' : 'loading-hide'"
@@ -11,9 +19,11 @@
       </div>
       <el-table
           :data="roles"
-          style="height: 100%;"
-          :empty-text="''"
+          style="width: 100%; height: 100%;"
       >
+        <template #empty>
+          <EmptyState v-if="!first" icon="fluent:lock-closed-16-regular" :title="$t('noRolesFound')" />
+        </template>
         <el-table-column width="10"/>
         <el-table-column :label="$t('role')" prop="name" :min-width="roleWidth">
           <template #default="props">
@@ -31,10 +41,14 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column :label="$t('tabSetting')" :width="settingWidth">
+        <el-table-column :label="$t('tabSetting')" :width="settingWidth" align="center">
           <template #default="props">
             <el-dropdown trigger="click">
-              <el-button size="small" type="primary">{{ $t('action') }}</el-button>
+              <el-tooltip :content="$t('moreActions')" placement="top" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('moreActions')">
+                  <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                </button>
+              </el-tooltip>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item @click="openRoleSet(props.row)">{{ $t('change') }}</el-dropdown-item>
@@ -147,6 +161,7 @@ import {Icon} from "@iconify/vue";
 import {defineOptions, nextTick, reactive, ref} from "vue";
 import {roleAdd, roleDelete, rolePermTree, roleRoleList, roleSet, roleSetDef} from "@/request/role.js";
 import loading from '@/components/loading/index.vue';
+import EmptyState from '@/components/empty-state/index.vue';
 import {useRoleStore} from "@/store/role.js";
 import {useUserStore} from "@/store/user.js";
 import {useSettingStore} from "@/store/setting.js";
@@ -400,9 +415,9 @@ function getRoleList() {
 
 function adjustWidth() {
   desShow.value = window.innerWidth > 767
-  settingWidth.value = window.innerWidth < 480 ? (locale.value === 'zh' ? 75 : 85) : null
-  sortWidth.value = window.innerWidth < 480 ? 75 : null
-  roleWidth.value = window.innerWidth < 480 ? 180 : 200
+  settingWidth.value = window.innerWidth < 480 ? 86 : 96
+  sortWidth.value = window.innerWidth < 480 ? 70 : null
+  roleWidth.value = window.innerWidth < 480 ? 150 : 200
 }
 
 adjustWidth()
@@ -414,6 +429,10 @@ window.onresize = () => {
 
 </script>
 <style scoped lang="scss">
+
+:deep(.el-table th.el-table__cell > .cell) {
+  white-space: nowrap;
+}
 
 .perm-box {
   height: 100%;
@@ -439,10 +458,10 @@ window.onresize = () => {
 }
 
 .header-actions {
-  padding: 9px 15px;
+  padding: 6px 12px;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 6px;
   box-shadow: var(--header-actions-border);
   font-size: 18px;
 

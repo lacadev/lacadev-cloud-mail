@@ -25,3 +25,6 @@ mail-vue/node_modules
 mail-vue/dist
 .wrangler
 .venv
+
+# Review screenshots (kept locally, not versioned)
+docs/plan/shots/

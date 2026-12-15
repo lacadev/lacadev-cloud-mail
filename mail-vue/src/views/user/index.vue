@@ -1,29 +1,53 @@
 <template>
   <div class="user-box">
     <div class="header-actions">
-      <Icon class="icon" icon="ion:add-outline" width="23" height="23" @click="openAdd"/>
+      <el-tooltip :content="$t('addUser')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('addUser')" @click="openAdd">
+          <Icon icon="ion:add-outline" width="21" height="21" />
+        </button>
+      </el-tooltip>
       <div class="search">
         <el-input
             v-model="params.email"
             class="search-input"
             :placeholder="$t('searchByEmail')"
+            @keyup.enter="search"
         >
         </el-input>
       </div>
-      <el-select v-model="params.status" placeholder="Select" class="status-select"
-                 :style="`width: ${locale === 'zh' ? 80 : 95 }px`">
+      <el-select v-model="params.status" :placeholder="$t('select')" class="status-select"
+                 :style="`width: ${locale === 'zh' ? 80 : 105 }px`">
         <el-option :key="-1" :label="$t('all')" :value="-1"/>
         <el-option :key="0" :label="$t('active')" :value="0"/>
         <el-option :key="1" :label="$t('banned')" :value="1"/>
         <el-option :key="-2" :label="$t('deleted')" :value="-2"/>
       </el-select>
-      <Icon class="icon" icon="iconoir:search" @click="search" width="20" height="20"/>
-      <Icon class="icon" @click="changeTimeSort" icon="material-symbols-light:timer-arrow-down-outline"
-            v-if="params.timeSort === 1" width="28" height="28"/>
-      <Icon class="icon" @click="changeTimeSort" icon="material-symbols-light:timer-arrow-up-outline" v-else width="28"
-            height="28"/>
-      <Icon class="icon" icon="ion:reload" width="18" height="18" @click="refresh"/>
-      <Icon class="icon" icon="uiw:delete" width="16" height="16" @click="delUser"/>
+      <el-tooltip :content="$t('search')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('search')" @click="search">
+          <Icon icon="iconoir:search" width="18" height="18" />
+        </button>
+      </el-tooltip>
+      <el-tooltip :content="params.timeSort === 1 ? $t('sortNewest') : $t('sortOldest')" placement="bottom" :show-after="300">
+        <button
+            type="button"
+            class="icon-btn"
+            :aria-label="params.timeSort === 1 ? $t('sortNewest') : $t('sortOldest')"
+            @click="changeTimeSort"
+        >
+          <Icon v-if="params.timeSort === 1" icon="material-symbols-light:timer-arrow-down-outline" width="24" height="24"/>
+          <Icon v-else icon="material-symbols-light:timer-arrow-up-outline" width="24" height="24"/>
+        </button>
+      </el-tooltip>
+      <el-tooltip :content="$t('refresh')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('refresh')" @click="refresh">
+          <Icon icon="ion:reload" width="17" height="17" />
+        </button>
+      </el-tooltip>
+      <el-tooltip :content="$t('delete')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('delete')" @click="delUser">
+          <Icon icon="uiw:delete" width="16" height="16" />
+        </button>
+      </el-tooltip>
     </div>
     <el-scrollbar ref="scrollbarRef" class="scrollbar">
       <div>
@@ -33,7 +57,6 @@
         </div>
         <el-table
             @filter-change="tableFilter"
-            :empty-text="first ? '' : null"
             :data="users"
             :preserve-expanded-content="preserveExpanded"
             style="width: 100%;"
@@ -41,6 +64,14 @@
             @cell-contextmenu="handleContextmenu"
             :cell-class-name="cellClassName"
         >
+          <template #empty>
+            <EmptyState
+                v-if="!first"
+                :icon="params.email ? 'iconoir:search' : 'si:user-alt-2-line'"
+                :title="params.email ? $t('noSearchResults') : $t('noUsersFound')"
+                :description="params.email ? $t('emptySearchSub') : ''"
+            />
+          </template>
           <el-table-column :width="expandWidth" type="selection" :selectable="row => row.type !== 0" />
           <el-table-column show-overflow-tooltip :tooltip-formatter="tableRowFormatter" :label="$t('tabEmailAddress')"
                            :min-width="emailWidth">
@@ -81,11 +112,19 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column :label="$t('tabSetting')" :width="settingWidth">
+          <el-table-column :label="$t('tabSetting')" :width="settingWidth" align="center">
             <template #default="props">
-              <el-button size="small" type="primary" v-if="(props.row.type === 0 && userStore.user.type !== 0)" >{{ $t('action') }}</el-button>
-              <el-dropdown v-else >
-                <el-button size="small" type="primary">{{ $t('action') }}</el-button>
+              <el-tooltip v-if="(props.row.type === 0 && userStore.user.type !== 0)" :content="$t('moreActions')" placement="top" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('moreActions')" disabled>
+                  <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                </button>
+              </el-tooltip>
+              <el-dropdown v-else trigger="click">
+                <el-tooltip :content="$t('moreActions')" placement="top" :show-after="300">
+                  <button type="button" class="icon-btn" :aria-label="$t('moreActions')">
+                    <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                  </button>
+                </el-tooltip>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item @click="openSetPwd(props.row)" >{{ $t('chgPwd') }}</el-dropdown-item>
@@ -188,7 +227,10 @@
       </div>
     </el-dialog>
     <el-dialog class="account-dialog" v-model="accountShow" :title="t('userAccount')" @closed="resetAccountList" >
-      <el-table :data="accountList" style="height: 480px" v-loading="accountLoading" element-loading-background="transparent" :empty-text="accountLoading ? '' : null">
+      <el-table :data="accountList" style="height: 480px" v-loading="accountLoading" element-loading-background="transparent">
+        <template #empty>
+          <EmptyState v-if="!accountLoading" icon="mdi:email-outline" :title="$t('noData')" />
+        </template>
         <el-table-column property="email" :label="t('emailAccount')" >
           <template #default="props">
             <div class="email-row">{{ props.row.email }}</div>
@@ -200,10 +242,14 @@
             <el-tag type="info" disable-transitions v-if="props.row.isDel === 1">{{$t('deleted')}}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('action')" :width="locale === 'zh' ? 65 : 75" >
+        <el-table-column :label="t('action')" width="88" align="center" >
           <template #default="props">
             <el-dropdown trigger="click">
-              <el-button type="primary" size="small">{{t('action')}}</el-button>
+              <el-tooltip :content="$t('moreActions')" placement="top" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('moreActions')">
+                  <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                </button>
+              </el-tooltip>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item @click="deleteAccount(props.row)">{{ $t('delete') }}</el-dropdown-item>
@@ -284,7 +330,7 @@
           </el-tag>
           <el-button size="small" style="margin-left: 10px"
                      v-if="userDetails.sendAction.hasPerm && userDetails.sendAction.sendCount"
-                     @click="resetSendCount(userDetails)" type="primary">{{ $t('reset') }}
+                     @click="resetSendCount(userDetails)">{{ $t('reset') }}
           </el-button>
         </div>
       </div>
@@ -381,6 +427,7 @@ import {
 import {roleSelectUse} from "@/request/role.js";
 import {Icon} from "@iconify/vue";
 import loading from "@/components/loading/index.vue";
+import EmptyState from "@/components/empty-state/index.vue";
 import {tzDayjs} from "@/utils/day.js";
 import {useSettingStore} from "@/store/setting.js";
 import {isEmail} from "@/utils/verify-utils.js";
@@ -1030,7 +1077,7 @@ function adjustWidth() {
   sendNumShow.value = width > 685
   typeShow.value = width > 767
   emailWidth.value = width > 480 ? 230 : null
-  settingWidth.value = width < 480 ? (locale.value === 'zh' ? 75 : 85) : null
+  settingWidth.value = width < 480 ? 86 : 96
   expandWidth.value = width < 480 ? 30 : 35
   pagerCount.value = width < 768 ? 7 : 11
   receiveWidth.value = width < 480 ? 90 : null
@@ -1084,9 +1131,9 @@ function adjustWidth() {
 }
 
 .header-actions {
-  padding: 9px 15px;
+  padding: 6px 12px;
   display: flex;
-  gap: 15px;
+  gap: 8px;
   flex-wrap: wrap;
   align-items: center;
   box-shadow: var(--header-actions-border);
@@ -1254,6 +1301,10 @@ function adjustWidth() {
   padding: 0 !important;
   padding-left: 8px !important;
   background: var(--el-bg-color);
+}
+
+:deep(.el-table th.el-table__cell > .cell) {
+  white-space: nowrap;
 }
 
 :deep(.cell) {

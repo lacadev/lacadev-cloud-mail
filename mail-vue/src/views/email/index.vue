@@ -13,10 +13,17 @@
                @jump="jumpContent"
   >
     <template #first>
-      <Icon class="icon" @click="changeTimeSort" icon="material-symbols-light:timer-arrow-down-outline"
-            v-if="params.timeSort === 0" width="28" height="28"/>
-      <Icon class="icon" @click="changeTimeSort" icon="material-symbols-light:timer-arrow-up-outline" v-else
-            width="28" height="28"/>
+      <el-tooltip :content="params.timeSort === 0 ? $t('sortNewest') : $t('sortOldest')" placement="bottom" :show-after="300">
+        <button
+            type="button"
+            class="icon-btn"
+            :aria-label="params.timeSort === 0 ? $t('sortNewest') : $t('sortOldest')"
+            @click="changeTimeSort"
+        >
+          <Icon v-if="params.timeSort === 0" icon="material-symbols-light:timer-arrow-down-outline" width="24" height="24"/>
+          <Icon v-else icon="material-symbols-light:timer-arrow-up-outline" width="24" height="24"/>
+        </button>
+      </el-tooltip>
     </template>
 
   </emailScroll>

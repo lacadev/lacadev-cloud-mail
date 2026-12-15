@@ -59,3 +59,47 @@ Reviewer đã chạy lại: `npx vitest run` cho 21/21 pass, esbuild kiểm 4 fi
 - `entity/rate-limit.js` hiện chưa được import, để sẵn cho sau này cũng được.
 
 Phase 1 hoàn tất. **Chờ chủ dự án duyệt commit rồi mới làm Phase 2.**
+
+## PHASE 2 CHANGES REQUESTED
+Thời gian: 2026-12-15 14:20
+Reviewer đã chạy lại: `pnpm run build` thành công. Đọc diff. Chạy app thật trên worker dev riêng (DB riêng), tự chụp inbox, settings (vi), users, sys-setting ở 1280px, inbox ở 375px, inbox dark, rê chuột vào dòng thư. Không trang nào cuộn ngang, console không có lỗi. Kiểm tĩnh: 389 key i18n đủ ở en/vi/zh, không có ký tự cú pháp vue-i18n, không có mã màu mới, không có câu chữ ghi cứng.
+
+### Đạt
+- 2.1 Trang Cài đặt chia 3 card, nhãn không còn xuống dòng, có Vùng nguy hiểm với nút danger plain. Đẹp.
+- 2.2 Nút Soạn thư trên menu (desktop) và nút tròn nổi (mobile) đúng spec.
+- 2.4 Thư chưa đọc in đậm kèm chấm. Rê chuột hiện nút nhanh thay chỗ thời gian. Checkbox chỉ hiện khi rê chuột hoặc khi đã chọn. Nhấn giữ trên mobile để chọn.
+- 2.5, 2.6, 2.7, 2.8 đúng spec. Dark mode ổn.
+
+### Bắt buộc sửa
+
+**R1. `v-perm` gắn lên `el-tooltip` không có tác dụng, nên nút bị lộ cho người không có quyền.** Đây là lỗi mới do Phase 2 gây ra.
+Directive `perm/perm.js` xoá `el` khi thiếu quyền, nhưng `el-tooltip` không render ra một phần tử gốc duy nhất, nên nút bên trong không bị xoá.
+Đã tái hiện: user có role chỉ gồm `email:send` và `account:query` (không có `email:delete`), chọn 1 thư trong inbox thì thanh công cụ vẫn hiện nút Xoá và nút Đánh dấu đã đọc (`.icon-btn.delete` đếm được 2). Trước Phase 2 hai nút này bị ẩn đúng.
+Bảy chỗ cần sửa:
+- `components/email-scroll/index.vue` khoảng dòng 21 và 32 (`email:delete`)
+- `views/content/index.vue` dòng 9 (`email:delete`), dòng 20, 25, 30 (`email:send`)
+- `layout/account/index.vue` dòng 4 (`account:add`)
+
+Cách sửa: chuyển `v-perm` vào **phần tử `<button>` bên trong** tooltip, hoặc dùng `v-if="... && hasPerm('...')"`. File `email-scroll` đã import sẵn `hasPerm`.
+Sau khi sửa, `grep -rn -A4 "<el-tooltip" mail-vue/src | grep v-perm` phải không còn kết quả nào trỏ vào chính thẻ `el-tooltip`.
+Kiểm thử bằng một role thiếu lần lượt `email:delete`, `email:send`, `account:add`: nút tương ứng phải biến mất ở inbox, khung đọc thư và cột tài khoản.
+
+**R2. Bảng Người dùng ở 1280px tiếng Anh: tiêu đề cột "Settings" bị gãy thành "Settin / gs".** Cột `⋯` quá hẹp so với chữ tiêu đề. Sửa bằng cách cho cột đủ rộng để chứa tiêu đề, hoặc đặt `white-space: nowrap` cho tiêu đề. Kiểm cả hai ngôn ngữ en/vi và các bảng Vai trò, Mã mời.
+
+### Không bắt buộc
+- N1. Ở 375px, chấm chưa đọc dính sát chữ tiêu đề ("•Fwd: Test CC"). Nên chừa khoảng 6px.
+
+### Ghi chú cho chủ dự án
+- Thư mục `docs/plan/shots/phase2/` có 56 ảnh, khoảng 5MB. Reviewer đề xuất **không commit** các ảnh này vào git (chỉ để xem lúc review), hoặc thêm `docs/plan/shots/` vào `.gitignore`.
+
+Khi sửa xong, ghi `## PHASE 2 READY FOR REVIEW (round 2)` vào STATUS.md.
+
+## PHASE 2 APPROVED
+Thời gian: 2026-12-15 14:30 (round 2)
+Reviewer đã chạy lại: `pnpm run build` thành công. Chạy app thật trên worker dev riêng.
+
+- R1 đạt: không còn `v-perm` nào gắn trên `el-tooltip`. Đã chuyển sang `v-if="hasPerm(...)"` ở cả 7 chỗ. Tái hiện lại với user thiếu `email:delete`: chọn thư xong thì nút Xoá và nút Đánh dấu đã đọc trên thanh công cụ đều không còn (đếm được 0), nút xoá nhanh trên dòng cũng không có.
+- R2 đạt: tiêu đề bảng Người dùng ở 1280px en, 1280px vi và 375px en đều nằm trên một dòng (cao 23px), không cuộn ngang.
+- N1 đạt.
+
+Phase 2 hoàn tất. **Chờ chủ dự án duyệt commit rồi mới làm Phase 3.**

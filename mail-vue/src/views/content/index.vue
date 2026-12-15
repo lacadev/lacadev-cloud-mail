@@ -1,15 +1,37 @@
 <template>
   <div class="box">
     <div class="header-actions">
-      <Icon class="icon" icon="material-symbols-light:arrow-back-ios-new" width="20" height="20" @click="handleBack"/>
-      <Icon v-perm="'email:delete'" class="icon" icon="uiw:delete" width="16" height="16" @click="handleDelete"/>
-      <span class="star" v-if="emailStore.contentData.showStar">
-        <Icon class="icon" @click="changeStar" v-if="email.isStar" icon="fluent-color:star-16" width="20" height="20"/>
-        <Icon class="icon" @click="changeStar" v-else icon="solar:star-line-duotone" width="18" height="18"/>
-      </span>
-      <Icon class="icon" v-if="emailStore.contentData.showReply" v-perm="'email:send'"  @click="openReply" icon="la:reply" width="21" height="21" :title="$t('reply')" />
-      <Icon class="icon" v-if="emailStore.contentData.showReply && canReplyAll" v-perm="'email:send'"  @click="openReplyAll" icon="material-symbols:reply-all-rounded" width="21" height="21" :title="$t('replyAll')" />
-      <Icon class="icon" v-if="emailStore.contentData.showReply" v-perm="'email:send'"  @click="openForward" icon="iconoir:arrow-up-right" width="20" height="20" :title="$t('forward')" />
+      <el-tooltip :content="$t('back')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('back')" @click="handleBack">
+          <Icon icon="material-symbols-light:arrow-back-ios-new" width="18" height="18" />
+        </button>
+      </el-tooltip>
+      <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('delete')" @click="handleDelete">
+          <Icon icon="uiw:delete" width="16" height="16" />
+        </button>
+      </el-tooltip>
+      <el-tooltip v-if="emailStore.contentData.showStar" :content="email.isStar ? $t('unstar') : $t('star')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn star" :aria-label="email.isStar ? $t('unstar') : $t('star')" @click="changeStar">
+          <Icon v-if="email.isStar" icon="fluent-color:star-16" width="19" height="19"/>
+          <Icon v-else icon="solar:star-line-duotone" width="18" height="18"/>
+        </button>
+      </el-tooltip>
+      <el-tooltip v-if="emailStore.contentData.showReply && hasPerm('email:send')" :content="$t('reply')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('reply')" @click="openReply">
+          <Icon icon="la:reply" width="20" height="20" />
+        </button>
+      </el-tooltip>
+      <el-tooltip v-if="emailStore.contentData.showReply && canReplyAll && hasPerm('email:send')" :content="$t('replyAll')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('replyAll')" @click="openReplyAll">
+          <Icon icon="material-symbols:reply-all-rounded" width="20" height="20" />
+        </button>
+      </el-tooltip>
+      <el-tooltip v-if="emailStore.contentData.showReply && hasPerm('email:send')" :content="$t('forward')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('forward')" @click="openForward">
+          <Icon icon="iconoir:arrow-up-right" width="19" height="19" />
+        </button>
+      </el-tooltip>
     </div>
     <div></div>
     <el-scrollbar class="scrollbar">
@@ -57,10 +79,16 @@
                 </div>
                 <div class="att-size">{{ formatBytes(att.size) }}</div>
                 <div class="opt-icon att-icon">
-                  <Icon v-if="isImage(att.filename)" icon="hugeicons:view" width="22" height="22" @click="showImage(att.key)"/>
-                  <a :href="cvtR2Url(att.key)" download>
-                    <Icon icon="system-uicons:push-down" width="22" height="22"/>
-                  </a>
+                  <el-tooltip v-if="isImage(att.filename)" :content="$t('preview')" placement="top" :show-after="300">
+                    <button type="button" class="icon-btn" :aria-label="$t('preview')" @click="showImage(att.key)">
+                      <Icon icon="hugeicons:view" width="19" height="19" />
+                    </button>
+                  </el-tooltip>
+                  <el-tooltip :content="$t('download')" placement="top" :show-after="300">
+                    <a class="icon-btn" :href="cvtR2Url(att.key)" download :aria-label="$t('download')">
+                      <Icon icon="system-uicons:push-down" width="19" height="19"/>
+                    </a>
+                  </el-tooltip>
                 </div>
               </div>
             </div>
@@ -93,6 +121,7 @@ import {getIconByName} from "@/utils/icon-utils.js";
 import {useSettingStore} from "@/store/setting.js";
 import {allEmailDelete} from "@/request/all-email.js";
 import {useUiStore} from "@/store/ui.js";
+import {hasPerm} from "@/perm/perm.js";
 import {useI18n} from "vue-i18n";
 import {EmailUnreadEnum} from "@/enums/email-enum.js";
 
@@ -242,26 +271,17 @@ const handleDelete = () => {
 }
 
 .header-actions {
-  padding: 9px 15px;
+  padding: 5px 12px;
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 6px;
   box-shadow: var(--header-actions-border);
   font-size: 18px;
-  .star {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 21px;
-  }
-  .icon {
-    cursor: pointer;
-  }
 }
 
 
 .scrollbar {
-  height: calc(100% - 38px);
+  height: calc(100% - 44px);
   width: 100%;
 }
 

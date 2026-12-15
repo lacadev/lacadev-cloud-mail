@@ -1,64 +1,85 @@
 <template>
-  <div class="box">
-    <div class="container">
-      <div class="title">{{$t('profile')}}</div>
-      <div class="item">
-        <div>{{$t('username')}}</div>
-        <div>
-          <span v-if="setNameShow" class="edit-name-input">
-            <el-input v-model="accountName"  ></el-input>
-            <span class="edit-name" @click="setName">
-             {{$t('save')}}
-            </span>
-          </span>
-          <span v-else class="user-name">
-            <span >{{ userStore.user.name }}</span>
-            <span class="edit-name" @click="showSetName">
-             {{$t('change')}}
-            </span>
-          </span>
+  <el-scrollbar class="setting-scroll">
+    <div class="setting-page">
+      <div class="setting-stack">
+        <!-- Card 1: Profile -->
+        <div class="settings-card">
+          <div class="card-title">{{ $t('profile') }}</div>
+          <div class="card-content">
+            <div class="setting-row">
+              <div class="row-label">{{ $t('username') }}</div>
+              <div class="row-value">
+                <div v-if="setNameShow" class="edit-name-row">
+                  <el-input v-model="accountName" size="small" class="name-input" @keyup.enter="setName" />
+                  <el-button size="small" type="primary" @click="setName">{{ $t('save') }}</el-button>
+                  <el-button size="small" @click="setNameShow = false">{{ $t('cancel') }}</el-button>
+                </div>
+                <div v-else class="value-inline">
+                  <span class="value-text">{{ userStore.user.name }}</span>
+                  <el-button size="small" @click="showSetName">{{ $t('change') }}</el-button>
+                </div>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="row-label">{{ $t('emailAccount') }}</div>
+              <div class="row-value">
+                <span class="value-text">{{ userStore.user.email }}</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="row-label">{{ $t('password') }}</div>
+              <div class="row-value">
+                <el-button size="small" @click="pwdShow = true">{{ $t('changePwdBtn') }}</el-button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 2: Preferences -->
+        <div class="settings-card">
+          <div class="card-title">{{ $t('preferences') }}</div>
+          <div class="card-content">
+            <div class="setting-row">
+              <div class="row-label">{{ $t('language') }}</div>
+              <div class="row-value">
+                <el-select
+                    :model-value="langSelect"
+                    class="language-select"
+                    :placeholder="$t('select')"
+                    @change="changeLang"
+                >
+                  <el-option :label="$t('languageEn')" value="en" @pointerdown.prevent.stop="changeLang('en')"/>
+                  <el-option :label="$t('languageVi')" value="vi" @pointerdown.prevent.stop="changeLang('vi')"/>
+                </el-select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 3: Danger Zone -->
+        <div class="settings-card danger-card" v-perm="'my:delete'">
+          <div class="card-title danger-title">{{ $t('dangerZone') }}</div>
+          <div class="card-content">
+            <div class="danger-row">
+              <div class="danger-info">
+                <div class="danger-label">{{ $t('deleteUser') }}</div>
+                <div class="danger-desc">{{ $t('delAccountMsg') }}</div>
+              </div>
+              <el-button type="danger" plain @click="deleteConfirm">{{ $t('deleteUserBtn') }}</el-button>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="item">
-        <div>{{$t('emailAccount')}}</div>
-        <div>{{ userStore.user.email }}</div>
-      </div>
-      <div class="item">
-        <div>{{$t('password')}}</div>
-        <div>
-          <el-button type="primary" @click="pwdShow = true">{{$t('changePwdBtn')}}</el-button>
-        </div>
-      </div>
     </div>
-    <div class="language">
-      <div class="title">{{$t('language')}}</div>
-      <el-select
-          :model-value="langSelect"
-          class="language-select"
-          placeholder="Select"
-          @change="changeLang"
-      >
-        <el-option :label="$t('languageEn')" value="en" @pointerdown.prevent.stop="changeLang('en')"/>
-        <el-option :label="$t('languageVi')" value="vi" @pointerdown.prevent.stop="changeLang('vi')"/>
-      </el-select>
-    </div>
-    <div class="del-email" v-perm="'my:delete'">
-      <div class="title">{{$t('deleteUser')}}</div>
-      <div style="color: var(--regular-text-color);">
-        {{$t('delAccountMsg')}}
-      </div>
-      <div>
-        <el-button type="primary" @click="deleteConfirm">{{$t('deleteUserBtn')}}</el-button>
-      </div>
-    </div>
-    <el-dialog v-model="pwdShow" :title="$t('changePassword')" width="340">
+
+    <el-dialog v-model="pwdShow" :title="$t('changePassword')" class="pwd-dialog">
       <div class="update-pwd">
         <el-input type="password" :placeholder="$t('newPassword')" v-model="form.password" autocomplete="off"/>
         <el-input type="password" :placeholder="$t('confirmPassword')" v-model="form.newPwd" autocomplete="off"/>
-        <el-button type="primary" :loading="setPwdLoading" @click="submitPwd">{{$t('save')}}</el-button>
+        <el-button type="primary" :loading="setPwdLoading" @click="submitPwd">{{ $t('save') }}</el-button>
       </div>
     </el-dialog>
-  </div>
+  </el-scrollbar>
 </template>
 <script setup>
 import {reactive, ref, defineOptions} from 'vue'
@@ -206,92 +227,159 @@ function submitPwd() {
 
 </script>
 <style scoped lang="scss">
-.box {
-  padding: 40px 40px;
+.setting-scroll {
+  height: 100%;
+  background: var(--extra-light-fill);
+}
 
+.setting-page {
+  padding: 24px;
   @media (max-width: 767px) {
-    padding: 30px 30px;
+    padding: 16px;
   }
+}
 
-  .update-pwd {
-    display: flex;
+.setting-stack {
+  max-width: 720px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-card {
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.card-title {
+  font-size: 15px;
+  font-weight: 600;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--el-border-color-light);
+  color: var(--el-text-color-primary);
+}
+
+.card-content {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 32px;
+
+  @media (max-width: 640px) {
     flex-direction: column;
-    gap: 15px;
+    align-items: flex-start;
+    gap: 6px;
   }
+}
 
-  .title {
-    font-size: 18px;
-    font-weight: bold;
+.row-label {
+  width: 180px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--el-text-color-secondary);
+
+  @media (max-width: 640px) {
+    width: auto;
   }
+}
 
-  .container {
-    font-size: 14px;
-    display: grid;
-    gap: 20px;
-    margin-bottom: 40px;
+.row-value {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  color: var(--el-text-color-primary);
+}
 
-    .item {
-      display: grid;
-      grid-template-columns: 50px 1fr;
-      gap: 140px;
-      position: relative;
-      .user-name {
-        display: grid;
-        grid-template-columns: auto 1fr;
-        span:first-child {
-          overflow: hidden;
-          white-space: nowrap;
-          text-overflow: ellipsis;
-        }
-      }
+.value-inline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 
-      .edit-name-input {
-        position: absolute;
-        bottom: -6px;
-        .el-input {
-          width: min(200px,calc(100vw - 222px));
-        }
-      }
+.value-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
 
-      .edit-name {
-        color: var(--el-color-primary);
-        text-decoration: underline;
-        padding-left: 10px;
-        cursor: pointer;
-      }
+.edit-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 
-      @media (max-width: 767px) {
-        gap: 70px;
-      }
-
-      div:first-child {
-        font-weight: bold;
-      }
-
-      div:last-child {
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-      }
-    }
+  .name-input {
+    width: min(220px, 100%);
   }
+}
 
-  .language {
-    display: flex;
+.language-select {
+  width: 180px;
+  max-width: 100%;
+}
+
+.danger-card {
+  border-color: var(--el-color-danger-light-5);
+}
+
+.danger-title {
+  color: var(--el-color-danger);
+  border-bottom-color: var(--el-color-danger-light-7);
+}
+
+.danger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+
+  @media (max-width: 640px) {
     flex-direction: column;
-    gap: 20px;
-    margin-bottom: 40px;
-
-    .language-select {
-      width: 140px;
-    }
+    align-items: flex-start;
   }
+}
 
-  .del-email {
-    font-size: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
+.danger-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.danger-label {
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+}
+
+.danger-desc {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.update-pwd {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+:deep(.pwd-dialog) {
+  width: 360px !important;
+  @media (max-width: 440px) {
+    width: calc(100% - 32px) !important;
+    margin-left: 16px !important;
+    margin-right: 16px !important;
   }
 }
 </style>

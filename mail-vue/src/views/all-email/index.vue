@@ -16,6 +16,9 @@
                  @refresh-before="refreshBefore"
                  @right-search="rightSearch"
                  :type="'all-email'"
+                 :empty-icon="hasActiveSearch ? 'iconoir:search' : 'mdi:email-outline'"
+                 :empty-title="hasActiveSearch ? $t('noSearchResults') : $t('noMessagesFound')"
+                 :empty-description="hasActiveSearch ? $t('emptySearchSub') : ''"
 
     >
       <template #first>
@@ -51,12 +54,27 @@
           <el-option key="4" :label="$t('selectDeleted')" value="delete"/>
           <el-option key="4" :label="$t('noRecipientTitle')" value="noone"/>
         </el-select>
-        <Icon class="icon" icon="iconoir:search" @click="search" width="20" height="20"/>
-        <Icon class="icon" @click="changeTimeSort" icon="material-symbols-light:timer-arrow-down-outline"
-              v-if="params.timeSort === 0" width="28" height="28"/>
-        <Icon class="icon" @click="changeTimeSort" icon="material-symbols-light:timer-arrow-up-outline" v-else
-              width="28" height="28"/>
-        <Icon class="icon clear" icon="fluent:broom-sparkle-16-regular" width="22" height="22" @click="openBathDelete"/>
+        <el-tooltip :content="$t('search')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('search')" @click="search">
+            <Icon icon="iconoir:search" width="18" height="18"/>
+          </button>
+        </el-tooltip>
+        <el-tooltip :content="params.timeSort === 0 ? $t('sortNewest') : $t('sortOldest')" placement="bottom" :show-after="300">
+          <button
+              type="button"
+              class="icon-btn"
+              :aria-label="params.timeSort === 0 ? $t('sortNewest') : $t('sortOldest')"
+              @click="changeTimeSort"
+          >
+            <Icon v-if="params.timeSort === 0" icon="material-symbols-light:timer-arrow-down-outline" width="24" height="24"/>
+            <Icon v-else icon="material-symbols-light:timer-arrow-up-outline" width="24" height="24"/>
+          </button>
+        </el-tooltip>
+        <el-tooltip :content="$t('clearEmail')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn clear" :aria-label="$t('clearEmail')" @click="openBathDelete">
+            <Icon icon="fluent:broom-sparkle-16-regular" width="20" height="20"/>
+          </button>
+        </el-tooltip>
       </template>
     </emailScroll>
     <el-dialog v-model="showBathDelete" :title="$t('clearEmail')" width="335"
@@ -164,6 +182,8 @@ function closedClear() {
   clearParams.endTime = ''
   clearTime.value = null
 }
+
+const hasActiveSearch = computed(() => !!(params.userEmail || params.accountEmail || params.name || params.subject))
 
 const selectTitle = computed(() => {
   if (params.searchType === 'user') return t('user')
@@ -471,40 +491,10 @@ async function latest() {
 }
 
 :deep(.el-date-editor.el-input__wrapper) {
-  width: 303px;
+  width: 100%;
 }
 
 .icon {
   cursor: pointer;
-}
-
-.clear {
-  @media (max-width: 419px) {
-    position: absolute;
-    top: 41px;
-    left: 242px;
-  }
-}
-
-:deep(.reload) {
-  @media (max-width: 419px) {
-    position: absolute;
-    top: 42px;
-    left: 208px;
-  }
-}
-
-:deep(.delete) {
-  @media (max-width: 456px) {
-    position: absolute;
-    top: 43px;
-    left: 294px;
-  }
-
-  @media (max-width: 419px) {
-    position: absolute;
-    top: 43px;
-    left: 282px;
-  }
 }
 </style>

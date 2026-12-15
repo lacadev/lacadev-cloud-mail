@@ -166,7 +166,7 @@ router.afterEach((to) => {
         }
     }
 
-    if (window.innerWidth < 1025) {
+    if (window.innerWidth < 992) {
         uiStore.asideShow = false
     }
 

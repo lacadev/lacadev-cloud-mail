@@ -5,6 +5,12 @@
         <Icon icon="mdi:email-outline" width="24" height="24" />
         <div>{{settingStore.settings.title}}</div>
       </div>
+      <div v-perm="'email:send'" class="compose-wrap">
+        <el-button type="primary" class="compose-btn" @click="openSend">
+          <Icon icon="material-symbols:edit-outline-sharp" width="18" height="18" class="compose-icon" />
+          <span>{{ $t('compose') }}</span>
+        </el-button>
+      </div>
       <el-menu :collapse="false" text-color="rgba(255, 255, 255, 0.7)" active-text-color="#ffffff" style="margin-top: 8px">
         <el-menu-item @click="router.push({name: 'email'})" index="email"
                       :class="route.meta.name === 'email' ? 'choose-item' : ''">
@@ -74,9 +80,15 @@ import router from "@/router/index.js";
 import { useRoute } from "vue-router";
 import {Icon} from "@iconify/vue";
 import {useSettingStore} from "@/store/setting.js";
+import {useUiStore} from "@/store/ui.js";
 
 const settingStore = useSettingStore();
+const uiStore = useUiStore();
 const route = useRoute();
+
+function openSend() {
+  uiStore.writerRef?.open();
+}
 
 </script>
 
@@ -117,6 +129,38 @@ const route = useRoute();
     color: var(--laca-chrome-fg-active);
   }
 
+}
+
+.compose-wrap {
+  padding: 12px 10px 4px;
+  @media (max-width: 991px) {
+    display: none;
+  }
+}
+
+.compose-btn {
+  width: 100%;
+  height: 38px;
+  border-radius: 6px;
+  font-weight: 600;
+  --el-button-bg-color: var(--laca-chrome-fg-active);
+  --el-button-border-color: var(--laca-chrome-fg-active);
+  --el-button-text-color: var(--laca-chrome-bg);
+  --el-button-hover-bg-color: var(--laca-chrome-fg-active);
+  --el-button-hover-border-color: var(--laca-chrome-fg-active);
+  --el-button-hover-text-color: var(--laca-chrome-bg);
+  --el-button-active-bg-color: var(--laca-chrome-fg-active);
+  --el-button-active-border-color: var(--laca-chrome-fg-active);
+  --el-button-active-text-color: var(--laca-chrome-bg);
+
+  &:hover {
+    opacity: 0.9;
+  }
+}
+
+.compose-icon {
+  margin-right: 8px;
+  flex-shrink: 0;
 }
 
 

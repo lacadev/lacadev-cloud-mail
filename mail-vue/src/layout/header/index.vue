@@ -1,24 +1,36 @@
 <template>
-  <div class="header" :class="!hasPerm('email:send') ? 'not-send' : ''">
+  <div class="header">
     <div class="header-btn">
       <hanburger @click="changeAside"></hanburger>
       <span class="breadcrumb-item">{{ $t(route.meta.title) }}</span>
     </div>
-    <div v-perm="'email:send'" class="writer-box" @click="openSend">
-      <div class="writer">
-        <Icon icon="material-symbols:edit-outline-sharp" width="22" height="22"/>
-      </div>
-    </div>
     <div class="toolbar">
-      <div v-if="uiStore.dark" class="sun-icon icon-item" @click="openDark($event)">
-        <Icon icon="mingcute:sun-fill"/>
-      </div>
-      <div v-else class="dark-icon icon-item" @click="openDark($event)">
-        <Icon icon="solar:moon-linear"/>
-      </div>
-      <div class="notice icon-item" @click="openNotice">
-        <Icon icon="streamline-plump:announcement-megaphone"/>
-      </div>
+      <el-tooltip
+          :content="uiStore.dark ? $t('switchToLight') : $t('switchToDark')"
+          placement="bottom"
+          :show-after="300"
+      >
+        <button
+            type="button"
+            class="icon-btn"
+            :class="uiStore.dark ? 'sun-icon' : 'dark-icon'"
+            :aria-label="uiStore.dark ? $t('switchToLight') : $t('switchToDark')"
+            @click="openDark($event)"
+        >
+          <Icon v-if="uiStore.dark" icon="mingcute:sun-fill" width="20" height="20"/>
+          <Icon v-else icon="solar:moon-linear" width="19" height="19"/>
+        </button>
+      </el-tooltip>
+      <el-tooltip :content="$t('noticeTitle')" placement="bottom" :show-after="300">
+        <button
+            type="button"
+            class="icon-btn notice"
+            :aria-label="$t('noticeTitle')"
+            @click="openNotice"
+        >
+          <Icon icon="streamline-plump:announcement-megaphone" width="19" height="19"/>
+        </button>
+      </el-tooltip>
       <el-dropdown ref="userinfoRef" @visible-change="e => userInfoShow = e" :teleported="false" popper-class="detail-dropdown">
         <div class="avatar" @click="userInfoHide" >
           <div class="avatar-text">
@@ -361,41 +373,7 @@ function formatName(email) {
   display: grid;
   height: 100%;
   gap: 10px;
-  grid-template-columns: auto auto 1fr;
-}
-
-.header.not-send {
   grid-template-columns: auto 1fr;
-}
-
-.writer-box {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: 5px;
-
-  .writer {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    color: var(--laca-bg);
-    background: var(--laca-accent);
-    transition: background-color 0.15s ease;
-
-    &:hover {
-      background: var(--laca-accent-hover);
-    }
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    .writer-text {
-      margin-left: 15px;
-      font-size: 14px;
-      font-weight: bold;;
-    }
-  }
 }
 
 .header-btn {
@@ -416,38 +394,15 @@ function formatName(email) {
 
 .toolbar {
   display: flex;
+  align-items: center;
   justify-content: end;
-  gap: 15px;
+  gap: 8px;
   @media (max-width: 767px) {
-    gap: 10px;
-  }
-
-  .icon-item {
-    align-self: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-  }
-
-  .icon-item:hover {
-    background: var(--base-fill);
+    gap: 4px;
   }
 
   .notice {
-    font-size: 22px;
-    margin-right: 4px;
-  }
-
-  .dark-icon {
-    font-size: 20px;
-  }
-
-  .sun-icon {
-    font-size: 24px;
+    margin-right: 2px;
   }
 
   .avatar {

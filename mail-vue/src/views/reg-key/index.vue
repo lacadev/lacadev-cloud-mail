@@ -1,18 +1,35 @@
 <template>
   <div class="reg-key">
     <div class="header-actions">
-      <Icon class="icon" icon="ion:add-outline" width="23" height="23" @click="openAdd"/>
+      <el-tooltip :content="$t('addRegKey')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('addRegKey')" @click="openAdd">
+          <Icon icon="ion:add-outline" width="21" height="21" />
+        </button>
+      </el-tooltip>
       <div class="search">
         <el-input
             v-model="params.code"
             class="search-input"
             :placeholder="$t('searchRegKeyDesc')"
+            @keyup.enter="search"
         >
         </el-input>
       </div>
-      <Icon class="icon" icon="iconoir:search" @click="search" width="20" height="20"/>
-      <Icon class="icon" icon="ion:reload" width="18" height="18" @click="refresh"/>
-      <Icon class="icon" icon="fluent:broom-sparkle-16-regular" width="22" height="22" @click="clearNotUse"/>
+      <el-tooltip :content="$t('search')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('search')" @click="search">
+          <Icon icon="iconoir:search" width="18" height="18" />
+        </button>
+      </el-tooltip>
+      <el-tooltip :content="$t('refresh')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('refresh')" @click="refresh">
+          <Icon icon="ion:reload" width="17" height="17" />
+        </button>
+      </el-tooltip>
+      <el-tooltip :content="$t('clear')" placement="bottom" :show-after="300">
+        <button type="button" class="icon-btn" :aria-label="$t('clear')" @click="clearNotUse">
+          <Icon icon="fluent:broom-sparkle-16-regular" width="20" height="20" />
+        </button>
+      </el-tooltip>
     </div>
 
     <el-scrollbar class="scrollbar">
@@ -42,8 +59,12 @@
               </div>
             </div>
             <div class="info-right">
-              <el-dropdown class="setting">
-                <Icon icon="fluent:settings-24-filled" width="21" height="21" color="#909399"/>
+              <el-dropdown class="setting" trigger="click">
+                <el-tooltip :content="$t('moreActions')" placement="top" :show-after="300">
+                  <button type="button" class="icon-btn" :aria-label="$t('moreActions')">
+                    <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                  </button>
+                </el-tooltip>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item @click="copyCode(item.code)">{{ $t('copy') }}</el-dropdown-item>
@@ -57,14 +78,23 @@
         </div>
       </div>
       <div class="empty" v-if="regKeyData.length === 0">
-        <el-empty v-if="!regKeyFirst" :image-size="isMobile ? 120 : null" :description="$t('noCodeFound')"/>
+        <EmptyState
+            v-if="!regKeyFirst"
+            :icon="params.code ? 'iconoir:search' : 'fluent:fingerprint-20-filled'"
+            :title="params.code ? $t('noSearchResults') : $t('noCodeFound')"
+            :description="params.code ? $t('emptySearchSub') : ''"
+        />
       </div>
     </el-scrollbar>
     <el-dialog v-model="showAdd" :title="$t('addRegKey')">
       <div class="container">
         <el-input v-model="addForm.code" :placeholder="$t('regKey')">
           <template #suffix>
-            <Icon @click.stop="genCode" class="gen-code" icon="bitcoin-icons:refresh-filled" width="24" height="24"/>
+            <el-tooltip :content="$t('generateCode')" placement="top" :show-after="300">
+              <button type="button" class="icon-btn gen-code" :aria-label="$t('generateCode')" @click.stop="genCode">
+                <Icon icon="bitcoin-icons:refresh-filled" width="22" height="22" />
+              </button>
+            </el-tooltip>
           </template>
         </el-input>
         <el-select v-model="addForm.roleId" :placeholder="$t('roleDesc')">
@@ -86,6 +116,9 @@
         <loading/>
       </div>
       <el-table v-if="!historyLoading" :data="historyList" :fit="true" style="height: 100%">
+        <template #empty>
+          <EmptyState icon="fluent:fingerprint-20-filled" :title="$t('noData')" />
+        </template>
         <el-table-column :min-width="emailColumnWidth" property="email" :label="$t('user')"
                          :show-overflow-tooltip="true"/>
         <el-table-column :width="createTimeColumnWidth" :formatter="formatUserCreateTime" property="createTime"
@@ -99,6 +132,7 @@
 import {defineOptions, nextTick, reactive, ref, watch} from "vue"
 import {Icon} from "@iconify/vue";
 import loading from "@/components/loading/index.vue";
+import EmptyState from "@/components/empty-state/index.vue";
 import {useSettingStore} from "@/store/setting.js";
 import {roleSelectUse} from "@/request/role.js";
 import {useRoleStore} from "@/store/role.js";
@@ -373,13 +407,13 @@ function openAdd() {
   .code-box {
     padding: 15px 15px 25px 15px;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
     gap: 15px;
 
     .code-item {
       background: var(--el-bg-color);
-      border-radius: 8px;
-      border: 1px solid var(--el-border-color);
+      border-radius: 6px;
+      border: 1px solid var(--el-border-color-light);
       transition: all 200ms;
       padding: 15px;
 
@@ -501,15 +535,15 @@ function openAdd() {
 }
 
 .header-actions {
-  padding: 9px 15px;
+  padding: 6px 12px;
   display: flex;
-  gap: 18px;
+  gap: 8px;
   flex-wrap: wrap;
   align-items: center;
   box-shadow: var(--header-actions-border);
   font-size: 18px;
   @media (max-width: 767px) {
-    gap: 15px;
+    gap: 6px;
   }
 
   .search-input {
@@ -529,6 +563,10 @@ function openAdd() {
   .icon {
     cursor: pointer;
   }
+}
+
+:deep(.el-table th.el-table__cell > .cell) {
+  white-space: nowrap;
 }
 
 :deep(.el-table__inner-wrapper:before) {

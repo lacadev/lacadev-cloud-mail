@@ -81,3 +81,75 @@ Kiểm tra:
 Cần duyệt: không
 Việc chủ dự án phải tự làm:
 - Giống round 1 (`wrangler secret put jwt_secret`, `wrangler secret put resend_webhook_secret`), và nhớ chạy `POST /api/init` với header `x-init-secret` sau khi deploy để tạo bảng `rate_limit` (trước khi chạy `init`, rate-limit sẽ fail-open nên không làm gián đoạn đăng nhập).
+
+
+## PHASE 2 READY FOR REVIEW
+Thời gian: 2026-12-15 13:57
+Đã làm: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9
+Chưa làm / lệch plan (lý do):
+- Không có mục nào bỏ sót.
+- Ghi chú 2.4: nút nhanh "đánh dấu đã đọc" hiển thị trên thư chưa đọc (gọi `PUT /email/read` hiện có); nút "đánh dấu chưa đọc" đã chuẩn bị sẵn nhánh `props.emailUnread` và sẽ tự kích hoạt khi Phase 3.1 bổ sung endpoint backend.
+- Ghi chú 2.2 & 2.4 breakpoint: đồng bộ breakpoint thu gọn sidebar và dòng thư desktop/mobile về `992px` (thay vì `1025px`/`1367px`) để desktop 1280px luôn hiển thị nút Soạn thư trên menu trái, cột thời gian và nút nhanh khi rê chuột; còn dưới `992px` (bao gồm 375px) hiển thị nút FAB tròn 56px góc dưới phải.
+File đã sửa (trong Phase 2):
+- mail-vue/src/style.css
+- mail-vue/src/router/index.js
+- mail-vue/src/layout/index.vue
+- mail-vue/src/layout/aside/index.vue
+- mail-vue/src/layout/header/index.vue
+- mail-vue/src/layout/main/index.vue
+- mail-vue/src/layout/account/index.vue
+- mail-vue/src/components/hamburger/index.vue
+- mail-vue/src/components/email-scroll/index.vue
+- mail-vue/src/components/email-scroll/skeleton/index.vue
+- mail-vue/src/views/setting/index.vue
+- mail-vue/src/views/sys-setting/index.vue
+- mail-vue/src/views/user/index.vue
+- mail-vue/src/views/role/index.vue
+- mail-vue/src/views/reg-key/index.vue
+- mail-vue/src/views/content/index.vue
+- mail-vue/src/views/email/index.vue
+- mail-vue/src/views/send/index.vue
+- mail-vue/src/views/all-email/index.vue
+- mail-vue/src/i18n/en.js
+- mail-vue/src/i18n/vi.js
+- mail-vue/src/i18n/zh.js
+File mới:
+- mail-vue/src/components/empty-state/index.vue
+- docs/plan/shots/phase2/ (56 ảnh trước/sau: 7 màn hình × 1280px & 375px × sáng & tối)
+Migration mới: không có
+Key i18n mới: compose, preferences, dangerZone, toggleMenu, switchToLight, switchToDark, refresh, sortNewest, sortOldest, search, back, unstar, markAsUnread, toggleAccounts, allReceiveOn, allReceiveOff, copyEmailAddress, moreActions, download, configure, edit, viewList, noData, noUsersFound, noRolesFound, noSearchResults, emptyInboxSub, emptySearchSub, generateCode (en/vi/zh, frontend)
+Kiểm tra:
+- pnpm run build (`cd mail-vue && pnpm run build`): thành công — `✓ built in 6.32s` (PWA generated `../mail-worker/dist/sw.js` và `../mail-worker/dist/workbox-1ec72418.js`)
+- vitest: không sửa backend trong Phase 2
+- chạy thử & chụp ảnh: kiểm tra trực tiếp trên app đang chạy (worker 8787, vite 3001) qua headless Chrome CDP ở 1280×800 và 375×812 (cả light & dark):
+  - Đã lưu 28 ảnh `before-*.png` và 28 ảnh `after-*.png` vào `docs/plan/shots/phase2/` cho 7 màn (`inbox`, `settings`, `users`, `role`, `reg-key`, `sys-setting`, `all-email`).
+  - Rà cuộn ngang ở 375px trên toàn bộ 11 route (`/inbox`, `/settings`, `/all-users`, `/role`, `/invite-code`, `/system-setting`, `/all-mail`, `/sent`, `/drafts`, `/starred`, `/analysis`): tất cả đều có `docScrollWidth = 375`, `bodyScrollWidth = 375`, `mainScrollWidth = 375` (không cuộn ngang).
+  - Đã rà bằng mắt ảnh sau ở 1280px & 375px (sáng & tối): không còn nút đặc màu đen trong bảng hay trang cài đặt hệ thống (chỉ giữ trên nút chính/lưu trong dialog); toàn bộ nút icon đều có `el-tooltip`, `aria-label`, vùng bấm 32×32px desktop / 40×40px mobile.
+  - Không để lại dev server hay Chrome chạy nền do Phase 2 khởi chạy.
+Cần duyệt: không (không cài package mới, không xoá file)
+Việc chủ dự án phải tự làm: không có
+
+
+## PHASE 2 READY FOR REVIEW (round 2)
+Thời gian: 2026-12-15 14:12
+Đã làm: sửa R1 (chuyển toàn bộ kiểm quyền trên `el-tooltip` sang `v-if="hasPerm(...)"` để ẩn triệt để cả tooltip và nút khi thiếu quyền), sửa R2 (tăng độ rộng cột thao tác lên 96px desktop / 86px mobile, dialog tài khoản 88px, đặt `white-space: nowrap` cho tiêu đề cột bảng ở Người dùng, Vai trò, Mã mời), và sửa N1 (tăng `padding-left` dòng thư trên mobile từ `14px` lên `20px` với chấm chưa đọc ở `left: 7px` để chừa khoảng cách `7px` trước chữ).
+Chưa làm / lệch plan (lý do): không có
+File đã sửa (trong round 2):
+- mail-vue/src/components/email-scroll/index.vue
+- mail-vue/src/views/content/index.vue
+- mail-vue/src/layout/account/index.vue
+- mail-vue/src/layout/index.vue
+- mail-vue/src/views/user/index.vue
+- mail-vue/src/views/role/index.vue
+- mail-vue/src/views/reg-key/index.vue
+File mới (trong round 2): không có (đã cập nhật lại 4 ảnh `after-users-*.png` và `after-role-*.png` trong `docs/plan/shots/phase2/`)
+Migration mới: không có
+Key i18n mới: không thêm mới trong round 2
+Kiểm tra:
+- `grep -rn -A4 "<el-tooltip" mail-vue/src | grep v-perm`: không còn kết quả nào (`PASS: no v-perm on el-tooltip`)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 5.78s`
+- Chạy thử trên trình duyệt headless Chrome (1280px & 375px, cả `en` và `vi`):
+  - R1: giả lập user chỉ có quyền `account:query` (thiếu `email:delete`, `email:send`, `account:add`) -> nút Thêm tài khoản (`.add`), nút Xoá/Đánh dấu đã đọc trên toolbar, nút Soạn thư desktop và FAB mobile đều có count = `0`.
+  - R2: kiểm tra DOM tiêu đề bảng trên `/all-users` và `/role` ở cả `en` ("Settings") và `vi` ("Cài đặt"), 1280px và 375px -> tất cả tiêu đề đều 1 dòng (`height: 23px`, `whiteSpace: "nowrap"`, `scrollW === clientW`), `docScrollWidth === innerWidth` (không cuộn ngang).
+Cần duyệt: không (ghi nhận đề xuất của reviewer về việc không commit `docs/plan/shots/phase2/` hoặc thêm vào `.gitignore` để chủ dự án quyết)
+Việc chủ dự án phải tự làm: không có
