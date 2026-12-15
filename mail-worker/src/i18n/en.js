@@ -73,6 +73,9 @@ const en = {
 	webhookVerifyFail: 'Invalid webhook signature',
 	webhookInvalidBody: 'Invalid webhook payload',
 	tooManyAttempts: 'Too many attempts. Please try again later',
+	dbNotInit: 'Database not initialized',
+	oauthUserHasEmail: 'This account is already bound to an email',
+	updateEmailStatusFail: 'Failed to update the email status record',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send Email",

@@ -387,7 +387,10 @@ const en = {
     noSearchResults: 'No matching results',
     emptyInboxSub: 'New incoming emails will appear here',
     emptySearchSub: 'Try a different keyword or filter',
-    generateCode: 'Generate random code'
+    generateCode: 'Generate random code',
+    signingIn: 'Signing in...',
+    bindEmailTitle: 'Register an email',
+    bindEmailMsg: 'Please register an email to link to your account'
 }
 
 export default en

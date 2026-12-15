@@ -387,7 +387,10 @@ const vi = {
     noSearchResults: 'Không tìm thấy kết quả',
     emptyInboxSub: 'Thư mới gửi tới sẽ hiển thị ở đây',
     emptySearchSub: 'Thử từ khoá hoặc bộ lọc khác',
-    generateCode: 'Tạo mã ngẫu nhiên'
+    generateCode: 'Tạo mã ngẫu nhiên',
+    signingIn: 'Đang đăng nhập...',
+    bindEmailTitle: 'Đăng ký email',
+    bindEmailMsg: 'Vui lòng đăng ký một email để liên kết với tài khoản'
 }
 
 export default vi

@@ -73,6 +73,9 @@ const zh = {
 	webhookVerifyFail: 'Webhook 签名验证失败',
 	webhookInvalidBody: '无效的 Webhook 请求体',
 	tooManyAttempts: '操作过于频繁，请稍后再试',
+	dbNotInit: '数据库未初始化',
+	oauthUserHasEmail: '用户已绑定有邮箱',
+	updateEmailStatusFail: '更新邮件状态记录失败',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",

@@ -4,6 +4,14 @@ import {emailConst} from "../const/entity-const";
 import cryptoUtils from '../utils/crypto-utils';
 import { t } from '../i18n/i18n';
 
+const DEF_NOTICE_EN = 'This project is for learning and exchange only. Do not use it for illegal purposes.\n' +
+	'<br>\n' +
+	'Please follow your local laws. The author assumes no legal liability.';
+
+const DEF_NOTICE_ZH_OLD = '本项目仅供学习交流，禁止用于违法业务\n' +
+	'<br>\n' +
+	'请遵守当地法规，作者不承担任何法律责任';
+
 const dbInit = {
 	async init(c, secret) {
 
@@ -33,6 +41,7 @@ const dbInit = {
 		await this.v3_0DB(c);
 		await this.v3_1DB(c);
 		await this.defRoleNameEn(c);
+		await this.defNoticeEn(c);
 		await this.v3_2DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
@@ -46,6 +55,12 @@ const dbInit = {
 				reset_at INTEGER NOT NULL
 			)
 		`).run();
+	},
+
+	// Default notice used to be seeded in Chinese. Replace it only while it still holds the untouched seed text.
+	async defNoticeEn(c) {
+		await c.env.db.prepare(`UPDATE setting SET notice_content = ?1 WHERE notice_content = ?2`)
+			.bind(DEF_NOTICE_EN, DEF_NOTICE_ZH_OLD).run();
 	},
 
 	// Default role used to be seeded in Chinese. Rename it only while it still holds the untouched seed values.
@@ -215,9 +230,7 @@ const dbInit = {
 
 	async v1_6DB(c) {
 
-		const noticeContent = '本项目仅供学习交流，禁止用于违法业务\n' +
-			'<br>\n' +
-			'请遵守当地法规，作者不承担任何法律责任'
+		const noticeContent = DEF_NOTICE_EN
 
 		const ADD_COLUMN_SQL_LIST = [
 			`ALTER TABLE setting ADD COLUMN reg_verify_count INTEGER NOT NULL DEFAULT 1;`,

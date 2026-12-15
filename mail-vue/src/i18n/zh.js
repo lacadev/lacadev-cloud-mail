@@ -387,6 +387,9 @@ const zh = {
     noSearchResults: '未找到匹配结果',
     emptyInboxSub: '新收到的邮件会显示在这里',
     emptySearchSub: '请尝试其他关键词或筛选条件',
-    generateCode: '生成随机注册码'
+    generateCode: '生成随机注册码',
+    signingIn: '登录中...',
+    bindEmailTitle: '注册邮箱',
+    bindEmailMsg: '请注册绑定一个邮箱'
 }
 export default zh

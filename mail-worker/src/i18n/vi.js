@@ -73,6 +73,9 @@ const vi = {
 	webhookVerifyFail: 'Chữ ký webhook không hợp lệ',
 	webhookInvalidBody: 'Nội dung webhook không hợp lệ',
 	tooManyAttempts: 'Thử quá nhiều lần. Vui lòng thử lại sau',
+	dbNotInit: 'Cơ sở dữ liệu chưa được khởi tạo',
+	oauthUserHasEmail: 'Tài khoản này đã liên kết với một email',
+	updateEmailStatusFail: 'Không cập nhật được trạng thái thư',
 	perms: {
 		"邮件": "Thư",
 		"邮件发送": "Gửi thư",

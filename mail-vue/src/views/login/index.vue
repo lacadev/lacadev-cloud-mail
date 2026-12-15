@@ -1,5 +1,5 @@
 <template>
-  <div id="login-box" :class="['ls-phase-' + phase, {'has-custom-bg': !!background}]" v-loading="oauthLoading" element-loading-text="登录中...">
+  <div id="login-box" :class="['ls-phase-' + phase, {'has-custom-bg': !!background}]" v-loading="oauthLoading" :element-loading-text="$t('signingIn')">
     <LoginScene v-if="!settingStore.settings.background" @phase="(p) => phase = p" />
     <div v-else class="custom-bg" :style="background"></div>
     <div class="form-wrapper">
@@ -104,7 +104,7 @@
         </template>
       </div>
     </div>
-    <el-dialog class="bind-dialog" v-model="showBindForm"  title="注册邮箱" >
+    <el-dialog class="bind-dialog" v-model="showBindForm" :title="$t('bindEmailTitle')" >
       <div class="bind-container">
         <el-input :class="!hideLoginDomain ? 'email-input' : ''" v-model="bindForm.email" type="text" :placeholder="$t('emailAccount')" autocomplete="off">
           <template #append v-if="!hideLoginDomain">
@@ -330,7 +330,7 @@ async function linuxDoGetUser() {
         showBindForm.value = true
         oauthLoading.value = false
         ElMessage({
-          message: '请注册绑定一个邮箱',
+          message: t('bindEmailMsg'),
           type: 'warning',
           duration: 4000,
           plain: true,
