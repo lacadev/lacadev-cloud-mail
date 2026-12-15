@@ -6,6 +6,7 @@
 
 <script setup>
 import { ref, onMounted, watch } from 'vue'
+import { sanitizeEmail } from '@/utils/sanitize-email.js'
 
 const props = defineProps({
   html: {
@@ -21,15 +22,8 @@ let shadowRoot = null
 function updateContent() {
   if (!shadowRoot) return;
 
-  // 1. 提取 <body> 的 style 属性（如果存在）
-  const bodyStyleRegex = /<body[^>]*style="([^"]*)"[^>]*>/i;
-  const bodyStyleMatch = props.html.match(bodyStyleRegex);
-  const bodyStyle = bodyStyleMatch ? bodyStyleMatch[1] : '';
+  const { styles, bodyStyle, bodyNodes } = sanitizeEmail(props.html)
 
-  // 2. 移除 <body> 标签（保留内容）
-  const cleanedHtml = props.html.replace(/<\/?body[^>]*>/gi, '');
-
-  // 3. 将 body 的 style 应用到 .shadow-content
   shadowRoot.innerHTML = `
     <style>
       :host {
@@ -63,7 +57,6 @@ function updateContent() {
         width: fit-content;
         height: fit-content;
         min-width: 100%;
-        ${bodyStyle ? bodyStyle : ''} /* 注入 body 的 style */
       }
 
       img:not(table img) {
@@ -72,10 +65,15 @@ function updateContent() {
       }
 
     </style>
-    <div class="shadow-content">
-      ${cleanedHtml}
-    </div>
+    <div class="shadow-content"></div>
   `;
+
+  // Insert the sanitized nodes directly; the email's <body> style is applied as
+  // a property, never string-spliced into CSS where it could close the tag
+  const content = shadowRoot.querySelector('.shadow-content')
+  content.before(...styles)
+  content.append(...bodyNodes)
+  if (bodyStyle) content.style.cssText += ';' + bodyStyle
 }
 
 function autoScale() {
