@@ -15,6 +15,7 @@
         </div>
       </div>
       <div class="container">
+        <div class="recipient-rows">
         <el-input-tag  @add-tag="addTagChange" tag-type="primary" @input="inputChange" size="default" v-model="form.receiveEmail" >
           <template #prefix>
             <div class="item-title" >{{ $t('recipient') }}</div>
@@ -38,11 +39,24 @@
             </el-select>
           </template>
           <template #suffix>
-            <div style="display: flex;margin-right: 3px;">
+            <div class="recipient-suffix">
+              <button type="button" class="cc-toggle" v-if="!showCc" @click.stop="openCcRow('cc')">{{ $t('cc') }}</button>
+              <button type="button" class="cc-toggle" v-if="!showBcc" @click.stop="openCcRow('bcc')">{{ $t('bcc') }}</button>
               <Icon icon="fa7-solid:user-plus" width="20" height="20" class="add-contact" @click.stop="openContacts" />
             </div>
           </template>
         </el-input-tag>
+        <el-input-tag v-if="showCc" ref="ccRef" @add-tag="(val) => addTagChange(val, 'cc')" tag-type="info" size="default" v-model="form.cc">
+          <template #prefix>
+            <div class="item-title">{{ $t('cc') }}</div>
+          </template>
+        </el-input-tag>
+        <el-input-tag v-if="showBcc" ref="bccRef" @add-tag="(val) => addTagChange(val, 'bcc')" tag-type="info" size="default" v-model="form.bcc">
+          <template #prefix>
+            <div class="item-title">{{ $t('bcc') }}</div>
+          </template>
+        </el-input-tag>
+        </div>
         <el-input v-model="form.subject" :placeholder="t('subject')" />
         <tinyEditor :def-value="defValue" ref="editor" @change="change" @focus="focusChange" />
         <div class="button-item">
@@ -53,6 +67,13 @@
             <Icon icon="icon-park-outline:clear-format" width="24" height="24 "/>
           </div>
           <div class="att-list">
+            <div class="att-item att-forward" v-for="(item,index) in form.forwardAtts" :key="'fwd-' + item.attId" :title="$t('forwardedAtt')">
+              <Icon v-bind="getIconByName(item.filename)"/>
+              <span class="att-filename">{{ item.filename }}</span>
+              <span class="att-size">{{ formatBytes(item.size) }}</span>
+              <Icon style="cursor: pointer;" icon="material-symbols-light:close-rounded" @click="delForwardAtt(index)"
+                    width="22" height="22"/>
+            </div>
             <div class="att-item" v-for="(item,index) in form.attachments" :key="index">
               <Icon v-bind="getIconByName(item.filename)"/>
               <span class="att-filename">{{ item.filename }}</span>
@@ -143,7 +164,8 @@ const backReply = reactive({
   receiveEmail: [],
   subject: '',
   content: '',
-  sendType: ''
+  sendType: '',
+  ccCount: 0
 })
 const form = reactive({
   sendEmail: '',
@@ -156,8 +178,65 @@ const form = reactive({
   text: '',
   emailId: 0,
   attachments: [],
+  cc: [],
+  bcc: [],
+  forwardAtts: [],
   draftId: null,
 })
+
+const showCc = ref(false)
+const showBcc = ref(false)
+const ccRef = ref()
+const bccRef = ref()
+
+function openCcRow(type) {
+  if (type === 'cc') showCc.value = true
+  if (type === 'bcc') showBcc.value = true
+  nextTick(() => {
+    (type === 'cc' ? ccRef : bccRef).value?.focus?.()
+  })
+}
+
+function delForwardAtt(index) {
+  form.forwardAtts.splice(index, 1)
+}
+
+// Địa chỉ của chính người gửi (để loại khỏi danh sách khi "Trả lời tất cả")
+function selfEmails() {
+  const list = [form.sendEmail, accountStore.currentAccount.email, userStore.user.email]
+  return list.filter(Boolean).map(item => item.toLowerCase())
+}
+
+function parseAddressList(json) {
+  try {
+    const list = typeof json === 'string' ? JSON.parse(json || '[]') : (json || [])
+    return list.map(item => item.address).filter(Boolean)
+  } catch (e) {
+    return []
+  }
+}
+
+function uniqueAddresses(list, exclude = []) {
+  const seen = new Set(exclude.map(item => item.toLowerCase()))
+  return list.filter(item => {
+    const key = item.toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+}
+
+function formatAddressLine(json) {
+  return parseAddressList(json).map(escapeHtml).join(', ')
+}
 
 const selectRecipientList = ref([])
 
@@ -232,22 +311,25 @@ function inputChange(value) {
 
 }
 
-function addTagChange(val) {
+// field: 'receiveEmail' (To) | 'cc' | 'bcc'
+function addTagChange(val, field = 'receiveEmail') {
+
+  const list = form[field]
 
   const emails = Array.from(new Set(
-      val.split(/[,，]/).map(item => item.trim()).filter(item => item)
+      val.split(/[,，;；\s]/).map(item => item.trim()).filter(item => item)
   ));
 
-  form.receiveEmail.splice(form.receiveEmail.length - 1, 1)
+  list.splice(list.length - 1, 1)
 
   let has = false
   emails.forEach(email => {
-    if (isEmail(email) && !form.receiveEmail.includes(email)) {
-      form.receiveEmail.push(email)
+    if (isEmail(email) && !list.includes(email)) {
+      list.push(email)
       has = true
     }
   })
-  if (selectStatus && has) openSelect()
+  if (field === 'receiveEmail' && selectStatus && has) openSelect()
 }
 
 function clearContent() {
@@ -351,7 +433,11 @@ async function sendEmail() {
 
   show.value = false
 
-  emailSend(form, (e) => {
+  const payload = {...toRaw(form)}
+  payload.forwardAttIds = form.forwardAtts.map(item => item.attId)
+  delete payload.forwardAtts
+
+  emailSend(payload, (e) => {
     percent.value = Math.round((e.loaded * 98) / e.total)
   }).then(emailList => {
     const email = emailList[0]
@@ -374,6 +460,8 @@ async function sendEmail() {
       form.subject = ''
       form.content = ''
       form.receiveEmail = []
+      form.cc = []
+      form.bcc = []
       draftStore.setDraft = {...toRaw(form)}
     }
 
@@ -400,11 +488,12 @@ async function sendEmail() {
 }
 
 function addRecipientRecord() {
+  const used = [...form.receiveEmail, ...form.cc, ...form.bcc]
   writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.filter(
-      email => !form.receiveEmail.includes(email)
+      email => !used.includes(email)
   );
 
-  writerStore.sendRecipientRecord.unshift(...form.receiveEmail);
+  writerStore.sendRecipientRecord.unshift(...used);
   writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.slice(0, 500);
 }
 
@@ -414,12 +503,18 @@ function resetForm() {
   form.content = ''
   form.manyType = null
   form.attachments = []
+  form.cc = []
+  form.bcc = []
+  form.forwardAtts = []
+  showCc.value = false
+  showBcc.value = false
   form.sendType = ''
   form.emailId = 0
   form.draftId = null
   backReply.content = ''
   backReply.subject = ''
   backReply.receiveEmail = []
+  backReply.ccCount = 0
   backReply.sendType = ''
   editor.value.clearEditor()
 }
@@ -433,44 +528,87 @@ function focusChange() {
   if (selectStatus) openSelect()
 }
 
+function originalBodyHtml(email) {
+  return formatImage(email.content) || `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${escapeHtml(email.text)}</pre>`
+}
+
+function hasPrefix(subject, prefixes) {
+  const lower = subject.trim().toLowerCase()
+  return prefixes.some(prefix => lower.startsWith(prefix.toLowerCase()))
+}
+
 function openForward(email) {
   resetForm();
 
   email.subject = email.subject || ''
 
-  form.subject = email.subject
+  form.subject = hasPrefix(email.subject, ['Fwd:', 'Fw:', 'Fwd：', '转发:', '转发：']) ? email.subject : 'Fwd: ' + email.subject
   form.sendType = 'forward'
+  form.emailId = email.emailId
+  // Giữ lại file đính kèm của thư gốc như Gmail; backend tự lấy file từ kho lưu trữ
+  form.forwardAtts = (email.attList || []).map(att => ({attId: att.attId, filename: att.filename, size: att.size}))
+
+  const ccLine = formatAddressLine(email.cc)
 
   defValue.value = ''
 
   setTimeout(() => {
     defValue.value = `
-      ${formatImage(email.content) || `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${email.text}</pre>`}
-    `
+    <div></div>
+    <div><br></div>
+    <div class="forward-header">
+      <div>---------- ${t('forwardedMessage')} ---------</div>
+      <div>${t('from')}: <strong>${escapeHtml(email.name)}</strong> &lt;${escapeHtml(email.sendEmail)}&gt;</div>
+      <div>${t('date')}: ${formatDetailDate(email.createTime)}</div>
+      <div>${t('subject')}: ${escapeHtml(email.subject)}</div>
+      <div>${t('recipient')}: ${formatAddressLine(email.recipient)}</div>
+      ${ccLine ? `<div>${t('cc')}: ${ccLine}</div>` : ''}
+    </div>
+    <br>
+    <div>${originalBodyHtml(email)}</div>`
     open()
 
     nextTick(() => {
       backReply.content = editor.value.getContent()
       backReply.subject = form.subject
-      backReply.receiveEmail = form.receiveEmail
+      backReply.receiveEmail = [...form.receiveEmail]
+      backReply.ccCount = form.cc.length
       backReply.sendType = form.sendType
     })
 
   });
 }
 
-function openReply(email) {
+// all = true: "Trả lời tất cả" — gửi cho người gửi + mọi người trong To/Cc (trừ chính mình)
+function openReply(email, all = false) {
 
   resetForm();
 
   email.subject = email.subject || ''
 
-  form.receiveEmail.push(email.sendEmail)
-  form.subject = (
-      email.subject.startsWith('Re:') ||
-      email.subject.startsWith('Re：') ||
-      email.subject.startsWith('回复：') ||
-      email.subject.startsWith('回复:')) ? email.subject : 'Re: ' + email.subject
+  const self = selfEmails()
+  const isSentMail = email.type === 1
+
+  // Thư mình đã gửi: trả lời là gửi tiếp cho những người nhận ban đầu (như Gmail)
+  let to = isSentMail ? parseAddressList(email.recipient) : [email.sendEmail]
+  let cc = []
+
+  if (all) {
+    if (!isSentMail) {
+      to = [...to, ...parseAddressList(email.recipient)]
+    }
+    cc = parseAddressList(email.cc)
+  }
+
+  to = uniqueAddresses(to, isSentMail ? [] : self.filter(item => item !== email.sendEmail?.toLowerCase()))
+  if (to.length === 0) to = [email.sendEmail]
+  cc = uniqueAddresses(cc, [...self, ...to])
+
+  form.receiveEmail.push(...to)
+  form.cc.push(...cc)
+  showCc.value = cc.length > 0
+
+  form.subject = hasPrefix(email.subject, ['Re:', 'Re：', '回复：', '回复:']) ? email.subject : 'Re: ' + email.subject
   form.sendType = 'reply'
   form.emailId = email.emailId
 
@@ -481,11 +619,11 @@ function openReply(email) {
     <div></div>
     <div>
     <br>
-        ${formatDetailDate(email.createTime)} ${email.name} &lt${email.sendEmail}&gt ${t('wrote')}:
+        ${formatDetailDate(email.createTime)} ${escapeHtml(email.name)} &lt;${escapeHtml(email.sendEmail)}&gt; ${t('wrote')}:
     </div>
     <blockquote class="mceNonEditable" style="margin: 0 0 0 0.8ex;border-left: 1px solid rgb(204,204,204);padding-left: 1ex;">
-      <articl>
-          ${formatImage(email.content) || `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${email.text}</pre>`}
+      <article>
+          ${originalBodyHtml(email)}
       </article>
     </blockquote>`
     open()
@@ -493,7 +631,8 @@ function openReply(email) {
     nextTick(() => {
       backReply.content = editor.value.getContent()
       backReply.subject = form.subject
-      backReply.receiveEmail = form.receiveEmail
+      backReply.receiveEmail = [...form.receiveEmail]
+      backReply.ccCount = form.cc.length
       backReply.sendType = form.sendType
     })
   })
@@ -522,6 +661,11 @@ function open() {
 
 function openDraft(draft) {
   Object.assign(form, {...draft})
+  form.cc = form.cc || []
+  form.bcc = form.bcc || []
+  form.forwardAtts = form.forwardAtts || []
+  showCc.value = form.cc.length > 0
+  showBcc.value = form.bcc.length > 0
   defValue.value = ''
   setTimeout(() => defValue.value = form.content)
   show.value = true;
@@ -566,7 +710,7 @@ function close() {
   if (backReply.sendType === 'reply' || backReply.sendType === 'forward') {
     let subjectFlag = form.subject === backReply.subject
     let contentFlag = editor.value.getContent() === backReply.content
-    let receiveFlag = form.receiveEmail.length === 1 && form.receiveEmail[0] === backReply.receiveEmail[0]
+    let receiveFlag = form.receiveEmail.join(',') === backReply.receiveEmail.join(',') && form.cc.length === backReply.ccCount && form.bcc.length === 0
     if (backReply.sendType === 'forward' && form.receiveEmail.length === 0) {
       receiveFlag = true;
     }
@@ -767,6 +911,42 @@ function close() {
 
 .add-contact {
   color: var(--regular-text-color)
+}
+
+.recipient-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recipient-suffix {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 3px;
+}
+
+.cc-toggle {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--regular-text-color);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--light-ill);
+    color: var(--el-text-color-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: 1px;
+  }
+}
+
+.att-forward {
+  border: 1px dashed var(--base-border-color);
 }
 
 .write-select {

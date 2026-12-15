@@ -22,6 +22,33 @@ import domainUtils from '../utils/domain-uitls';
 import account from "../entity/account";
 import { att } from '../entity/att';
 import telegramService from './telegram-service';
+import verifyUtils from '../utils/verify-utils';
+import r2Service from './r2-service';
+
+//规范化收件地址列表：去空格、转小写去重、排除已出现在 exclude 中的地址
+function normalizeAddressList(list, exclude = []) {
+	if (!Array.isArray(list)) {
+		list = list ? [list] : [];
+	}
+	const seen = new Set(exclude.map(item => item.toLowerCase()));
+	const result = [];
+	for (let item of list) {
+		item = String(item || '').trim();
+		if (!item) continue;
+		if (!verifyUtils.isEmail(item)) {
+			throw new BizError(t('notEmail') + `: ${item}`);
+		}
+		const key = item.toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
+		result.push(item);
+	}
+	return result;
+}
+
+function toAddressJson(list) {
+	return JSON.stringify(list.map(address => ({ address, name: '' })));
+}
 
 const emailService = {
 
@@ -158,11 +185,26 @@ const emailService = {
 			sendType, //发件类型
 			emailId, //邮件id，如果是回复邮件会带
 			receiveEmail, //收件人邮箱
+			cc = [], //抄送
+			bcc = [], //密送
+			forwardAttIds = [], //转发时附带的原邮件附件id
 			text, //邮件纯文本
 			content, //邮件内容
 			subject, //邮件标题
 			attachments = [] //附件
 		} = params;
+
+		//规范化 To / Cc / Bcc，同一地址只保留在优先级最高的一栏
+		receiveEmail = normalizeAddressList(receiveEmail);
+		cc = normalizeAddressList(cc, receiveEmail);
+		bcc = normalizeAddressList(bcc, [...receiveEmail, ...cc]);
+
+		if (receiveEmail.length === 0) {
+			throw new BizError(t('emptyEmail'));
+		}
+
+		//全部收件人（用于权限、计数、站内投递判断）
+		const allRecipients = [...receiveEmail, ...cc, ...bcc];
 
 		const { resendTokens, r2Domain, send, domainList } = await settingService.query(c);
 
@@ -177,7 +219,7 @@ const emailService = {
 		const roleRow = await roleService.selectById(c, userRow.type);
 
 		//判断接收方是不是全部为站内邮箱
-		const allInternal = receiveEmail.every(email => {
+		const allInternal = allRecipients.every(email => {
 			const domain = '@' + emailUtils.getDomain(email);
 			return domainList.includes(domain);
 		});
@@ -204,7 +246,7 @@ const emailService = {
 				if (roleRow.sendType === 'count') throw new BizError(t('totalSendLimit'), 403);
 			}
 
-			if (userRow.sendCount + receiveEmail.length > roleRow.sendCount) {
+			if (userRow.sendCount + allRecipients.length > roleRow.sendCount) {
 				if (roleRow.sendType === 'day') throw new BizError(t('daySendLack'), 403);
 				if (roleRow.sendType === 'count') throw new BizError(t('totalSendLack'), 403);
 			}
@@ -247,46 +289,69 @@ const emailService = {
 			messageId: null
 		};
 
-		//如果是回复邮件
-		if (sendType === 'reply') {
+		//如果是回复或转发邮件，原邮件必须存在且属于当前用户
+		if (sendType === 'reply' || (sendType === 'forward' && emailId)) {
 
 			emailRow = await this.selectById(c, emailId);
 
-			if (!emailRow) {
+			if (!emailRow || emailRow.userId !== userId) {
 				throw new BizError(t('notExistEmailReply'));
 			}
 
 		}
 
+		//转发时附带原邮件的附件（从存储中读取，前端无需重新上传）
+		if (sendType === 'forward' && emailId && Array.isArray(forwardAttIds) && forwardAttIds.length > 0) {
+			const ids = forwardAttIds.map(Number);
+			const srcAttList = (await attService.selectByEmailIds(c, [emailRow.emailId]))
+				.filter(attRow => ids.includes(attRow.attId));
+
+			for (const attRow of srcAttList) {
+				const obj = await r2Service.getObj(c, attRow.key);
+				if (!obj) continue;
+				const buff = obj instanceof ArrayBuffer ? obj : await obj.arrayBuffer();
+				attachments.push({
+					filename: attRow.filename,
+					contentType: attRow.mimeType,
+					type: attRow.mimeType,
+					size: attRow.size,
+					content: await this.toAttachmentBase64({ content: buff })
+				});
+			}
+		}
+
+		//先校验附件数量，避免邮件已发出后才报错
+		if (attachments.length > 10) {
+			throw new BizError(t('attLimit'));
+		}
+
 		let sendResult = {};
+
+		//回复时串联 References，保持会话线程
+		const references = [emailRow.relation, emailRow.messageId].filter(Boolean).join(' ').trim();
+
+		const providerParams = {
+			name,
+			accountEmail: accountRow.email,
+			receiveEmail,
+			cc,
+			bcc,
+			subject,
+			text,
+			html,
+			attachments: [...imageDataList, ...attachments],
+			sendType,
+			messageId: emailRow.messageId,
+			references
+		};
 
 		//存在站外邮箱时，如果配置了 Cloudflare Email Service 就优先使用，否则使用 Resend
 		if (!allInternal) {
 
 			if (useCloudflareEmail) {
-				sendResult = await this.sendByCloudflareEmail(c, {
-					name,
-					accountEmail: accountRow.email,
-					receiveEmail,
-					subject,
-					text,
-					html,
-					attachments: [...imageDataList, ...attachments],
-					sendType,
-					messageId: emailRow.messageId
-				});
+				sendResult = await this.sendByCloudflareEmail(c, providerParams);
 			} else {
-				sendResult = await this.sendByResend(resendToken, {
-					name,
-					accountEmail: accountRow.email,
-					receiveEmail,
-					subject,
-					text,
-					html,
-					attachments: [...imageDataList, ...attachments],
-					sendType,
-					messageId: emailRow.messageId
-				});
+				sendResult = await this.sendByResend(resendToken, providerParams);
 			}
 
 		}
@@ -323,15 +388,17 @@ const emailService = {
 		});
 
 		emailData.recipient = JSON.stringify(recipient);
+		emailData.cc = toAddressJson(cc);
+		emailData.bcc = toAddressJson(bcc);
 
 		if (sendType === 'reply') {
 			emailData.inReplyTo = emailRow.messageId;
-			emailData.relation = emailRow.messageId;
+			emailData.relation = references;
 		}
 
 		//如果权限有发送次数增加用户发送次数
 		if (roleRow.sendCount && roleRow.sendType !== 'internal') {
-			await userService.incrUserSendCount(c, receiveEmail.length, userId);
+			await userService.incrUserSendCount(c, allRecipients.length, userId);
 		}
 
 		//保存到数据库并返回结果
@@ -345,11 +412,8 @@ const emailService = {
 			await attService.saveArticleAtt(c, imageDataList, userId, accountId, emailResult.emailId);
 		}
 
-		//保存普通附件
+		//保存普通附件（数量已在发送前校验）
 		if (attachments?.length > 0) {
-			if (attachments.length > 10) {
-				throw new BizError(t('attLimit'));
-			}
 			await attService.saveSendAtt(c, attachments, userId, accountId, emailResult.emailId);
 		}
 
@@ -358,7 +422,7 @@ const emailService = {
 
 		//如果全是站内接收方，直接写入数据库
 		if (allInternal) {
-			await this.HandleOnSiteEmail(c, receiveEmail, emailResult, attList);
+			await this.HandleOnSiteEmail(c, allRecipients, emailResult, attList);
 		}
 
 		const dateStr = dayjs().format('YYYY-MM-DD');
@@ -366,9 +430,9 @@ const emailService = {
 
 		//记录每天发件次数统计
 		if (!daySendTotal) {
-			await c.env.kv.put(kvConst.SEND_DAY_COUNT + dateStr, JSON.stringify(receiveEmail.length), { expirationTtl: 60 * 60 * 24 });
+			await c.env.kv.put(kvConst.SEND_DAY_COUNT + dateStr, JSON.stringify(allRecipients.length), { expirationTtl: 60 * 60 * 24 });
 		} else  {
-			daySendTotal = Number(daySendTotal) + receiveEmail.length
+			daySendTotal = Number(daySendTotal) + allRecipients.length
 			await c.env.kv.put(kvConst.SEND_DAY_COUNT + dateStr, JSON.stringify(daySendTotal), { expirationTtl: 60 * 60 * 24 });
 		}
 
@@ -390,6 +454,14 @@ const emailService = {
 			sendForm.html = params.html;
 		}
 
+		if (params.cc?.length > 0) {
+			sendForm.cc = [...params.cc];
+		}
+
+		if (params.bcc?.length > 0) {
+			sendForm.bcc = [...params.bcc];
+		}
+
 		const attachments = await this.toCloudflareAttachments(params.attachments);
 		if (attachments.length > 0) {
 			sendForm.attachments = attachments;
@@ -398,7 +470,7 @@ const emailService = {
 		if (params.sendType === 'reply' && params.messageId) {
 			sendForm.headers = {
 				'in-reply-to': params.messageId,
-				'references': params.messageId
+				'references': params.references || params.messageId
 			};
 		}
 
@@ -423,10 +495,18 @@ const emailService = {
 			attachments: await this.toResendAttachments(params.attachments)
 		};
 
-		if (params.sendType === 'reply') {
+		if (params.cc?.length > 0) {
+			sendForm.cc = [...params.cc];
+		}
+
+		if (params.bcc?.length > 0) {
+			sendForm.bcc = [...params.bcc];
+		}
+
+		if (params.sendType === 'reply' && params.messageId) {
 			sendForm.headers = {
 				'in-reply-to': params.messageId,
-				'references': params.messageId
+				'references': params.references || params.messageId
 			};
 		}
 
@@ -564,6 +644,8 @@ const emailService = {
 			emailValues.toEmail = email;
 			emailValues.toName = emailUtils.getName(email);
 			emailValues.emailId = null;
+			//密送名单只保留在发件人的副本中，收件人看不到
+			emailValues.bcc = '[]';
 
 			const accountRow = accountList.find(accountRow => accountRow.email === email);
 

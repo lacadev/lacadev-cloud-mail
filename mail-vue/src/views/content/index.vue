@@ -7,8 +7,9 @@
         <Icon class="icon" @click="changeStar" v-if="email.isStar" icon="fluent-color:star-16" width="20" height="20"/>
         <Icon class="icon" @click="changeStar" v-else icon="solar:star-line-duotone" width="18" height="18"/>
       </span>
-      <Icon class="icon" v-if="emailStore.contentData.showReply" v-perm="'email:send'"  @click="openReply" icon="la:reply" width="21" height="21" />
-      <Icon class="icon" v-if="emailStore.contentData.showReply" v-perm="'email:send'"  @click="openForward" icon="iconoir:arrow-up-right" width="20" height="20" />
+      <Icon class="icon" v-if="emailStore.contentData.showReply" v-perm="'email:send'"  @click="openReply" icon="la:reply" width="21" height="21" :title="$t('reply')" />
+      <Icon class="icon" v-if="emailStore.contentData.showReply && canReplyAll" v-perm="'email:send'"  @click="openReplyAll" icon="material-symbols:reply-all-rounded" width="21" height="21" :title="$t('replyAll')" />
+      <Icon class="icon" v-if="emailStore.contentData.showReply" v-perm="'email:send'"  @click="openForward" icon="iconoir:arrow-up-right" width="20" height="20" :title="$t('forward')" />
     </div>
     <div></div>
     <el-scrollbar class="scrollbar">
@@ -26,6 +27,8 @@
                 </div>
               </div>
               <div class="receive"><span class="source">{{$t('recipient')}}</span><span class="receive-email">{{  formateReceive(email.recipient) }}</span></div>
+              <div class="receive" v-if="ccList.length > 0"><span class="source">{{$t('cc')}}</span><span class="receive-email">{{ ccList.join(', ') }}</span></div>
+              <div class="receive" v-if="bccList.length > 0"><span class="source">{{$t('bcc')}}</span><span class="receive-email">{{ bccList.join(', ') }}</span></div>
               <div class="date">
                 <div>{{ formatDetailDate(email.createTime) }}</div>
               </div>
@@ -75,7 +78,7 @@
 </template>
 <script setup>
 import ShadowHtml from '@/components/shadow-html/index.vue'
-import {reactive, ref, watch, onMounted, onUnmounted} from "vue";
+import {reactive, ref, watch, computed, onMounted, onUnmounted} from "vue";
 import {useRouter} from 'vue-router'
 import {ElMessage, ElMessageBox} from 'element-plus'
 import {emailDelete, emailRead} from "@/request/email.js";
@@ -118,8 +121,26 @@ onUnmounted(() => {
   emailStore.contentData.showUnread = false;
 })
 
+function parseAddresses(json) {
+  try {
+    return JSON.parse(json || '[]').map(item => item.address).filter(Boolean)
+  } catch (e) {
+    return []
+  }
+}
+
+const ccList = computed(() => parseAddresses(email.cc))
+const bccList = computed(() => parseAddresses(email.bcc))
+
+// Chỉ hiện "Trả lời tất cả" khi thư có nhiều hơn một người nhận (To + Cc)
+const canReplyAll = computed(() => parseAddresses(email.recipient).length + ccList.value.length > 1)
+
 function openReply() {
   uiStore.writerRef.openReply(email)
+}
+
+function openReplyAll() {
+  uiStore.writerRef.openReply(email, true)
 }
 
 function openForward() {
