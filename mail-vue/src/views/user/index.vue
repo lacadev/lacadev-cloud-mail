@@ -120,11 +120,9 @@
                 </button>
               </el-tooltip>
               <el-dropdown v-else trigger="click">
-                <el-tooltip :content="$t('moreActions')" placement="top" :show-after="300">
-                  <button type="button" class="icon-btn" :aria-label="$t('moreActions')">
-                    <Icon icon="mdi:dots-horizontal" width="18" height="18" />
-                  </button>
-                </el-tooltip>
+                <button type="button" class="icon-btn" :aria-label="$t('moreActions')" :title="$t('moreActions')">
+                  <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                </button>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item @click="openSetPwd(props.row)" >{{ $t('chgPwd') }}</el-dropdown-item>
@@ -245,11 +243,9 @@
         <el-table-column :label="t('action')" width="88" align="center" >
           <template #default="props">
             <el-dropdown trigger="click">
-              <el-tooltip :content="$t('moreActions')" placement="top" :show-after="300">
-                <button type="button" class="icon-btn" :aria-label="$t('moreActions')">
-                  <Icon icon="mdi:dots-horizontal" width="18" height="18" />
-                </button>
-              </el-tooltip>
+              <button type="button" class="icon-btn" :aria-label="$t('moreActions')" :title="$t('moreActions')">
+                <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+              </button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item @click="deleteAccount(props.row)">{{ $t('delete') }}</el-dropdown-item>

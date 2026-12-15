@@ -60,11 +60,9 @@
             </div>
             <div class="info-right">
               <el-dropdown class="setting" trigger="click">
-                <el-tooltip :content="$t('moreActions')" placement="top" :show-after="300">
-                  <button type="button" class="icon-btn" :aria-label="$t('moreActions')">
-                    <Icon icon="mdi:dots-horizontal" width="18" height="18" />
-                  </button>
-                </el-tooltip>
+                <button type="button" class="icon-btn" :aria-label="$t('moreActions')" :title="$t('moreActions')">
+                  <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                </button>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item @click="copyCode(item.code)">{{ $t('copy') }}</el-dropdown-item>
