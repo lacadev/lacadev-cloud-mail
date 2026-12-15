@@ -56,7 +56,7 @@ const vi = {
 	botVerifyFail: 'Xác minh thất bại, vui lòng thử lại',
 	authExpired: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại',
 	unauthorized: 'Không có quyền',
-	bannedSend: 'Bạn chỉ được gửi thư tới hộp thư nội bộ',
+	bannedSend: 'Vai trò của bạn không được phép gửi thư',
 	onlyInternalSend: 'Vai trò hiện tại chỉ cho phép gửi thư nội bộ',
 	noDomainPermAdd: 'Không có quyền thêm email thuộc tên miền này',
 	noDomainPermReg: 'Không có quyền đăng ký email thuộc tên miền này',
