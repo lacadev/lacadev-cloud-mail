@@ -206,6 +206,71 @@ Giữ nguyên bố cục tổng (menu trái, header, nội dung). Chỉ sửa nh
 
 ---
 
+## Phase 6 — Chữ ký kiểu Gmail
+
+Nâng cấp chữ ký của 4.1 (chữ trơn, mỗi địa chỉ một chữ ký) thành: **mỗi user có nhiều chữ ký có
+tên, soạn có định dạng, chọn chữ ký mặc định riêng cho từng địa chỉ email, đổi chữ ký ngay trong
+khung soạn thư.** Chủ dự án đã chốt: bản Gmail đầy đủ, chữ ký thuộc user, mặc định đặt theo từng địa chỉ.
+
+### 6.1 Dữ liệu và migration (`init.js`, migration mới `v3_5DB`, idempotent như các bản trước)
+- Bảng mới `signature`: `signature_id` PK, `user_id`, `name` (≤ 50 ký tự), `content` (HTML),
+  `sort`, `create_time`, `update_time`. Index theo `user_id`.
+- Thêm cột vào `account`: `sig_new_id INTEGER DEFAULT 0`, `sig_reply_id INTEGER DEFAULT 0`
+  (0 = không chữ ký).
+- Chuyển dữ liệu cũ: mỗi `account` có `signature` khác rỗng thì tạo một dòng `signature` cho chủ
+  account (tên = địa chỉ email, nội dung = chữ trơn đã escape HTML, xuống dòng → `<br>`), rồi đặt
+  `sig_new_id` và `sig_reply_id` trỏ tới nó. Chạy lại không tạo trùng. **Không xoá** cột
+  `account.signature`.
+- Giới hạn: tối đa 20 chữ ký mỗi user; `content` tối đa 200 KB (ảnh logo nhúng dạng base64 nằm
+  trong đó).
+
+### 6.2 API (worker)
+- `GET /signature/list` → chữ ký của user hiện tại, sắp theo `sort`.
+- `POST /signature/add` `{name, content}`, `PUT /signature/set` `{signatureId, name, content}`,
+  `DELETE /signature/delete` `{signatureId}`. Xoá thì các account đang trỏ tới nó về 0.
+- `PUT /account/setSignatureDefaults` `{accountId, sigNewId, sigReplyId}`.
+- **Kiểm quyền sở hữu ở mọi API:** chỉ thao tác chữ ký của chính mình, chỉ đặt mặc định cho account
+  của mình và chỉ trỏ tới chữ ký của mình (user B không đọc, sửa, xoá hay dùng được chữ ký của A).
+- Lọc phía server trước khi lưu: bỏ `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, mọi
+  thuộc tính `on*`, URL `javascript:`/`vbscript:`, chỉ cho `data:image/*` ở `src` của `<img>`.
+  Không cài thêm package cho worker; viết hàm lọc trong `utils/` kèm test.
+- `GET /account/list` (hoặc API đang nạp account) trả thêm `sigNewId`, `sigReplyId`.
+- Bỏ dùng `PUT /account/setSignature` ở frontend; giữ route cũ để không vỡ client cũ.
+
+### 6.3 Cài đặt → Chữ ký (`views/setting/index.vue`)
+- Bố cục như Gmail: cột trái là danh sách tên chữ ký + nút "Tạo chữ ký mới"; cột phải là trình soạn
+  thảo chữ ký đang chọn. Màn 375px: xếp chồng, danh sách ở trên.
+- Trình soạn thảo dùng lại `components/tiny-editor` với toolbar gọn: đậm, nghiêng, màu chữ, cỡ chữ,
+  link, ảnh, căn lề. Ảnh chèn vào lưu base64 trong `content` (khi gửi, `att-service` đã đổi ảnh
+  base64 sang `cid:`).
+- Đổi tên, xoá (có hộp xác nhận), nút Lưu. Báo lỗi khi vượt 200 KB hoặc 20 chữ ký.
+- Bên dưới: khối **"Chữ ký mặc định"**, mỗi địa chỉ email của user một dòng gồm 2 ô chọn:
+  "Thư mới" và "Trả lời/chuyển tiếp" (giá trị: Không có chữ ký, hoặc tên một chữ ký).
+- Xem trước chữ ký luôn đi qua `utils/sanitize-email.js` (DOMPurify).
+
+### 6.4 Khung soạn thư (`layout/write/index.vue`)
+- Soạn thư mới: chèn chữ ký `sigNewId` của địa chỉ gửi. Trả lời/chuyển tiếp: chèn `sigReplyId`,
+  đặt **phía trên** phần trích thư gốc.
+- Nút chữ ký (icon bút) ở thanh dưới khung soạn, mở menu: danh sách chữ ký, "Không có chữ ký",
+  "Quản lý chữ ký" (mở Cài đặt). Chọn thì thay khối chữ ký hiện có, không chèn thêm khối thứ hai.
+- Đổi địa chỉ gửi: đổi sang chữ ký mặc định của địa chỉ mới, trừ khi user đã tự chọn chữ ký khác
+  trong thư này.
+- Bỏ dòng `--` bắt buộc ở `buildSignatureHtml`; khối chữ ký vẫn bọc
+  `<div class="laca-signature" data-signature="1">` để tìm và thay.
+- Nội dung chữ ký chèn vào editor phải qua DOMPurify trước.
+
+### 6.5 Câu chữ, test, nghiệm thu
+- Mọi chữ mới có key ở cả `en.js`, `vi.js`, `zh.js` (frontend và worker). Không dùng `@ { } | $`
+  trong câu i18n.
+- Test worker: migration chuyển chữ ký cũ (và chạy lại không trùng); quyền sở hữu ở cả 5 API; giới
+  hạn 20 chữ ký và 200 KB; hàm lọc HTML (script, `onerror`, `javascript:`, `data:text/html` bị bỏ,
+  `data:image/png` giữ); xoá chữ ký thì account về 0.
+- Nghiệm thu UI (Claude chụp ảnh khi review): 1280px và 375px, en và vi, dark mode; tạo 2 chữ ký có
+  logo; đặt mặc định khác nhau cho thư mới và trả lời; soạn thư mới, trả lời, đổi địa chỉ gửi, đổi
+  chữ ký từ menu; thư gửi nội bộ hiển thị đúng logo ở người nhận.
+
+---
+
 ## Chưa làm, cần chủ dự án quyết
 
 - Gói ngôn ngữ tiếng Việt cho TinyMCE: phải tải file `vi.js` từ bên ngoài.
