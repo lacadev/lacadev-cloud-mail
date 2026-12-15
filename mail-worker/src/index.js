@@ -3,6 +3,7 @@ import { email } from './email/email';
 import userService from './service/user-service';
 import verifyRecordService from './service/verify-record-service';
 import emailService from './service/email-service';
+import attService from './service/att-service';
 import kvObjService from './service/kv-obj-service';
 import oauthService from "./service/oauth-service";
 import analysisService from './service/analysis-service';
@@ -42,6 +43,8 @@ export default {
 		await emailService.completeReceiveAll({ env })
 		await emailService.purgeExpiredTrash({ env })
 		await emailService.processScheduledEmails({ env })
+		const deleteOrphans = env.orphan_cleanup_delete === 'true' || env.orphan_cleanup_delete === true
+		await attService.cleanOrphanAttachments({ env }, { dryRun: !deleteOrphans, persistCursor: true })
 		await oauthService.clearNoBindOathUser({ env })
 		await analysisService.refreshEchartsCache({ env })
 	},

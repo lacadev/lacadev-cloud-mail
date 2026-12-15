@@ -72,6 +72,41 @@ const r2Service = {
 			await s3Service.deleteObj(c, key);
 		}
 
+	},
+
+	async listKeys(c, prefix, cursor = undefined, limit = 500) {
+		const storageType = await this.storageType(c);
+
+		if (storageType === 'R2') {
+			const opts = { prefix, limit };
+			if (cursor) opts.cursor = cursor;
+			const res = await c.env.r2.list(opts);
+			return {
+				storageType,
+				keys: (res.objects || []).map(obj => obj.key),
+				cursor: res.truncated ? res.cursor : null,
+				truncated: Boolean(res.truncated)
+			};
+		}
+
+		if (storageType === 'KV') {
+			const opts = { prefix, limit };
+			if (cursor) opts.cursor = cursor;
+			const res = await c.env.kv.list(opts);
+			return {
+				storageType,
+				keys: (res.keys || []).map(k => k.name),
+				cursor: res.list_complete ? null : res.cursor,
+				truncated: !res.list_complete
+			};
+		}
+
+		return {
+			storageType,
+			keys: [],
+			cursor: null,
+			truncated: false
+		};
 	}
 
 };

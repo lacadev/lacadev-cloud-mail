@@ -330,3 +330,83 @@ Kiểm tra:
 - `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 3 passed (3) | Tests 38 passed (38)` (đã bổ sung test R1 cho 4 trường hợp: `setting.send = 1`, `role.sendType = 'ban'`, `role.sendType = 'internal'` chặn ngoài nhưng cho nội bộ, và role thiếu quyền `email:send`).
 Cần duyệt: giữ nguyên ghi chú cron `*/5 * * * *` từ round 1 (gói Cloudflare Free giới hạn 5 cron trên toàn tài khoản).
 Việc chủ dự án phải tự làm: gọi `POST /api/init` sau khi deploy worker có `v3_4DB`.
+
+
+## PHASE 5 READY FOR REVIEW
+Thời gian: 2026-12-15 22:15
+Đã làm: 5.1, 5.2, 5.3 và PHASE 4 FOLLOW-UP (F1).
+Chưa làm / lệch plan (lý do): Không có — hoàn thành đầy đủ cả 5.1, 5.2, 5.3 và mục F1 trong `REVIEW.md`.
+File đã sửa:
+- mail-worker/src/utils/rate-limit.js
+- mail-worker/src/service/auto-reply-service.js
+- mail-worker/src/service/email-service.js
+- mail-worker/src/service/r2-service.js
+- mail-worker/src/service/att-service.js
+- mail-worker/src/index.js
+- mail-worker/vitest.config.js
+- mail-worker/test/index.spec.js
+- mail-worker/test/phase4-compose.spec.js
+- docs/deploy.md
+File mới: không có
+Migration mới: không có (tái sử dụng bảng `rate_limit` của `v3_2DB` cho bộ đếm tự trả lời 50 thư/ngày).
+Key i18n mới: không có
+Chi tiết thực hiện:
+- **PHASE 4 FOLLOW-UP (F1):**
+  - Thêm bộ đếm giới hạn tự trả lời nguyên tử trên D1 (`rateLimit.consumeAutoReplyDaily`, mặc định `AUTO_REPLY_DAILY_LIMIT = 50` thư/user/ngày theo UTC, tự dọn qua `clearExpired`); vượt ngưỡng thì ghi `console.warn` và bỏ qua im lặng.
+  - Tính luôn thư tự trả lời vào hạn mức `roleRow.sendCount` và tăng `user.send_count` khi role có giới hạn.
+  - Bắt buộc thư ngoài phải có header `Authentication-Results` đạt `spf=pass` hoặc `dmarc=pass` (`hasPassingAuthResults`); thiếu header hoặc `spf=fail`/`dmarc=fail` thì bỏ qua. Thư nội bộ (qua `HandleOnSiteEmail`) được gắn `isInternal: true` vì đã xác thực JWT.
+- **5.1 Dọn file đính kèm mồ côi:**
+  - Thêm `r2Service.listKeys(c, prefix, cursor, limit)` hỗ trợ R2 và KV (chỉ quét tiền tố `attachments/`, không đụng `static/background/` hay các key KV khác).
+  - Thêm `attService.cleanOrphanAttachments(c, { dryRun = true, maxKeys = 2000 })`, truy vấn D1 theo lô 50 key để tìm object không còn dòng `attachments` nào trỏ tới.
+  - Gắn vào cron hằng ngày (`0 16 * * *`) trong `src/index.js`, **mặc định chạy chế độ `dryRun: true`** để ghi log danh sách key mồ côi trước khi xoá thật; chỉ xoá thật khi đặt biến môi trường `orphan_cleanup_delete = "true"`.
+- **5.2 Test backend:**
+  - Thay file mẫu `mail-worker/test/index.spec.js` bằng test thật trên `@cloudflare/vitest-pool-workers` gồm: `normalizeAddressList` (trim, dedup không phân biệt hoa thường, ưu tiên loại trừ To > Cc > Bcc, lỗi định dạng), gửi thư có Cc/Bcc (bản nhận của To/Cc/Bcc đều không lộ danh sách Bcc), chặn chuyển tiếp thư/đính kèm của user khác, và dọn đính kèm mồ côi (cả `dryRun: true` lẫn `dryRun: false` giữ nguyên file đang tham chiếu và ảnh nền).
+  - Bỏ loại trừ `test/index.spec.js` trong `mail-worker/vitest.config.js` để `npx vitest run` chạy toàn bộ 4 file test.
+  - Bổ sung test F1 trong `mail-worker/test/phase4-compose.spec.js`: 51 thư từ 51 người gửi → đúng 50 thư tự trả lời; thiếu `Authentication-Results` hoặc `spf=fail` → 0 thư tự trả lời; role `sendCount = 2` → dừng ở 2 và tăng `send_count`.
+- **5.3 Tài liệu:**
+  - Cập nhật đầy đủ `docs/deploy.md` gồm secrets (`jwt_secret`, `resend_webhook_secret`), 3 cron triggers + lưu ý giới hạn 5 cron của gói Cloudflare Free, hướng dẫn vận hành chế độ `dry-run` → bật `orphan_cleanup_delete = "true"`, quy trình deploy + gọi `POST /api/init` + bảng tóm tắt migration `v3_2DB`/`v3_3DB`/`v3_4DB`, và lệnh chạy Vitest.
+Kiểm tra:
+- `esbuild` kiểm tra cú pháp 6 file backend sửa: `ESBUILD_OK`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 4 passed (4) | Tests 44 passed (44)` (`index.spec.js`: 5, `phase1-security.spec.js`: 21, `phase3-mailbox.spec.js`: 11, `phase4-compose.spec.js`: 7)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 7.09s`
+Cần duyệt: không có (không cài thêm package, không xoá file).
+Việc chủ dự án phải tự làm:
+1. Sau khi deploy, kiểm tra log cron hằng ngày ở chế độ `dry-run` (`[orphan-cleanup][dry-run] ...`); khi đã xác nhận danh sách key mồ côi đúng, đặt `orphan_cleanup_delete = "true"` trong `[vars]` của `mail-worker/wrangler.toml` rồi deploy lại để bật xoá thật.
+2. Thực hiện đầy đủ checklist trong `docs/deploy.md` (secrets, cron, `POST /api/init`).
+
+
+## PHASE 5 READY FOR REVIEW (round 2)
+Thời gian: 2026-12-15 22:35
+Đã làm: Sửa R1 ("F1 bổ sung" — chống giả mạo header `Authentication-Results`) và N1 (lưu cursor quét đính kèm mồ côi vào KV giữa các lần cron).
+Chưa làm / lệch plan (lý do): Không có.
+File đã sửa:
+- mail-worker/src/service/auto-reply-service.js
+- mail-worker/wrangler.toml
+- mail-worker/src/const/kv-const.js
+- mail-worker/src/service/att-service.js
+- mail-worker/src/index.js
+- mail-worker/test/phase4-compose.spec.js
+- mail-worker/test/index.spec.js
+- docs/deploy.md
+File mới: không có
+Migration mới: không có
+Key i18n mới: không có
+Chi tiết sửa:
+- **R1 (F1 bổ sung — chống giả mạo `Authentication-Results`):**
+  - Trong `auto-reply-service.js` (`hasPassingAuthResults`): chỉ kiểm tra header `Authentication-Results` **trên cùng** (`[0]`, giữ nguyên thứ tự từ trên xuống của `postal-mime`), bỏ qua toàn bộ các header `Authentication-Results` bên dưới do người gửi tự chèn.
+  - Bắt buộc biến môi trường `env.auth_serv_id` phải được cấu hình và khớp chính xác `authserv-id` (phần trước dấu `;` đầu tiên) của header trên cùng; nếu `auth_serv_id` để trống (mặc định trong `wrangler.toml`), tự trả lời ra ngoài bị tắt hoàn toàn (thư nội bộ đã xác thực JWT vẫn hoạt động bình thường).
+  - Trong từng mệnh đề phân tách bởi `;` của header trên cùng: `spf=pass` bắt buộc có `smtp.mailfrom=` cùng tên miền với người gửi, hoặc `dmarc=pass` bắt buộc có `header.from=` cùng tên miền với người gửi.
+  - Đã thêm test cả ở mức unit lẫn end-to-end `worker.email()` cho: thiếu `auth_serv_id`, header giả `spf=pass` nằm dưới header thật `spf=fail`, `authserv-id` lạ, và lệch tên miền `smtp.mailfrom`/`header.from` (tất cả đều cho 0 thư tự trả lời).
+  - **Ghi chú trung thực về Cloudflare Email Routing:** Môi trường test cục bộ không có luồng nhận thư thật từ Cloudflare Email Routing, nên không tự suy đoán giá trị `authserv-id` hay liệu cấu hình Email Routing của tài khoản thực tế có gắn `Authentication-Results` vào `message.raw` của Email Worker hay không. Đã hướng dẫn rõ trong `docs/deploy.md` mục 3.1 cách kiểm tra trên một thư thật đã nhận trước khi điền `auth_serv_id`; mặc định để `auth_serv_id = ""` để an toàn tuyệt đối.
+- **N1 (cursor bền vững trên KV cho `cleanOrphanAttachments`):**
+  - Thêm key `KvConst.ORPHAN_CLEANUP_CURSOR = 'orphan_cleanup_cursor:'`.
+  - Khi gọi với `persistCursor: true` (dùng trong cron hằng ngày ở `src/index.js`), nếu sau 2000 object vẫn còn `hasMore && nextCursor` thì lưu cursor vào KV để lần cron tiếp theo quét tiếp phần còn lại; khi quét tới cuối bucket thì xoá cursor để chu kỳ sau quét lại từ đầu.
+  - Đã thêm test trong `mail-worker/test/index.spec.js` kiểm tra quét phân trang `maxKeys: 1, persistCursor: true` qua nhiều lần gọi và tự xoá cursor khi xong.
+Kiểm tra:
+- `esbuild` kiểm tra cú pháp 4 file backend sửa (`kv-const.js`, `auto-reply-service.js`, `att-service.js`, `index.js`): `ESBUILD_OK`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 4 passed (4) | Tests 45 passed (45)` (`index.spec.js`: 6, `phase1-security.spec.js`: 21, `phase3-mailbox.spec.js`: 11, `phase4-compose.spec.js`: 7)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 7.57s`
+Cần duyệt: không có
+Việc chủ dự án phải tự làm:
+1. Nếu muốn bật tự trả lời cho thư từ bên ngoài: gửi một thư thật qua Cloudflare Email Routing, kiểm tra header `Authentication-Results` trên cùng trong `message.raw` rồi điền `auth_serv_id` vào `mail-worker/wrangler.toml` (xem `docs/deploy.md` mục 3.1). Nếu không có header này hoặc chưa cần tự trả lời ra ngoài, giữ nguyên `auth_serv_id = ""`.
+2. Theo dõi log dry-run của dọn đính kèm mồ côi trước khi bật `orphan_cleanup_delete = "true"`.

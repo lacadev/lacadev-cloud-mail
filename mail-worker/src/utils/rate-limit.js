@@ -11,6 +11,9 @@ export const REGISTER_WINDOW_SECONDS = 60 * 60;
 export const SEND_USER_LIMIT = 30;
 export const SEND_WINDOW_SECONDS = 10 * 60;
 
+export const AUTO_REPLY_DAILY_LIMIT = 50;
+export const AUTO_REPLY_DAY_WINDOW_SECONDS = 24 * 60 * 60;
+
 const RATE_LIMIT_PREFIX = 'rl:';
 
 const ATOMIC_UPSERT_SQL = `
@@ -44,6 +47,10 @@ export function registerIpKey(ip) {
 
 export function sendUserKey(userId) {
 	return `${RATE_LIMIT_PREFIX}send:user:${userId}`;
+}
+
+export function autoReplyDayKey(userId, dateStr) {
+	return `${RATE_LIMIT_PREFIX}autoreply:user:${userId}:${dateStr}`;
 }
 
 const rateLimit = {
@@ -147,6 +154,11 @@ const rateLimit = {
 		if (!res.allowed) {
 			throw new BizError(t('tooManyAttempts'), 429);
 		}
+	},
+
+	async consumeAutoReplyDaily(c, userId, nowMs = Date.now(), limit = AUTO_REPLY_DAILY_LIMIT) {
+		const dateStr = new Date(nowMs).toISOString().slice(0, 10);
+		return this.consume(c.env.db, autoReplyDayKey(userId, dateStr), limit, AUTO_REPLY_DAY_WINDOW_SECONDS, nowMs);
 	}
 };
 

@@ -174,3 +174,60 @@ Reviewer đã chạy lại: `npx vitest run` 38/38 pass, `vite build --mode rele
 - N1 đạt: trang Đã hẹn giờ ở 375px hiện giờ gửi ("Wed, Dec 16, 3:32 PM") thay cho giờ tạo, tiêu đề nằm gọn một dòng.
 
 Phase 4 hoàn tất. **Chờ chủ dự án duyệt commit (kèm cron `*/5` trong `wrangler.toml`) rồi mới làm Phase 5.**
+
+## PHASE 4 FOLLOW-UP (bắt buộc làm cùng Phase 5)
+
+**F1 — Tự trả lời không bị tính hạn mức gửi** (`mail-worker/src/service/email-service.js:526, 606, 788`).
+`isAutoReply` bỏ qua `rateLimit.assertSendAllowed` và `sendCount`. Dedup trong
+`auto-reply-service.js` chỉ tính theo từng người gửi, nên kẻ xấu gửi N thư từ N địa chỉ giả
+(không cần thật) sẽ làm hệ thống gửi N thư trả lời ra ngoài từ địa chỉ của user: dùng hết hạn
+mức Resend/Cloudflare và biến hộp thư thành nguồn spam dội ngược (backscatter).
+Cách sửa:
+- Thêm hạn mức riêng cho tự trả lời: bộ đếm theo `userId` + ngày (D1 upsert như rate limit Phase 1,
+  hoặc KV), mặc định tối đa 50 thư/ngày, vượt thì bỏ qua và ghi log, không báo lỗi.
+- Đếm luôn tự trả lời vào `sendCount` của role khi role có giới hạn (`roleRow.sendCount`).
+- Chỉ tự trả lời khi thư đến qua kiểm tra SPF/DKIM/DMARC: đọc header `Authentication-Results`
+  (Cloudflare Email Routing có thêm), không có `dmarc=pass` hoặc `spf=pass` thì bỏ qua.
+- Test: 51 thư từ 51 người gửi khác nhau → đúng 50 thư tự trả lời; thư thiếu `Authentication-Results`
+  hoặc `spf=fail` → 0 thư tự trả lời.
+
+**F1 bổ sung — `Authentication-Results` giả được** (`auto-reply-service.js` `hasPassingAuthResults`).
+Người gửi tự thêm được header `Authentication-Results: x; spf=pass` vào thư, nên kiểm `.some(...)` trên
+mọi header là vô tác dụng. Sửa:
+- Chỉ tin header **trên cùng** (do hạ tầng nhận thư của mình thêm) và có authserv-id khớp cấu hình
+  (biến `auth_serv_id` trong wrangler.toml, ghi vào docs/deploy.md cách xem giá trị thật từ một thư
+  Cloudflare đã nhận). Không cấu hình thì không tự trả lời ra ngoài.
+- Domain trong kết quả pass (`smtp.mailfrom=` / `header.from=`) phải khớp domain của người gửi.
+- Test: thư có header giả ở dưới header thật `spf=fail` → 0 thư tự trả lời; authserv-id lạ → 0.
+
+## PHASE 5 CHANGES REQUESTED
+Thời gian: 2026-12-15 22:40
+Đã kiểm: đọc diff 12 file; `npx vitest run` → 4 files / 44 tests pass.
+
+Đạt: 5.1 dọn đính kèm (mặc định dry-run, chỉ quét `attachments/`, ảnh nhúng EMBED cũng có dòng
+`attachments` nên không bị xoá nhầm), 5.2 test thật thay file mẫu, 5.3 docs/deploy.md, F1 phần
+hạn mức 50 thư/ngày và tính vào `sendCount`.
+
+**R1 — chưa làm mục "F1 bổ sung"** (ghi trong REVIEW.md ngay dưới F1): `hasPassingAuthResults`
+vẫn dùng `.some(...)` trên mọi header `Authentication-Results`. Thư có header thật
+`mx.cloudflare.net; spf=fail` ở trên và header tự chèn `x; spf=pass` ở dưới vẫn được tự trả lời.
+`email.headers` (postal-mime) giữ thứ tự từ trên xuống, nên header đầu tiên là của hạ tầng nhận.
+Sửa theo đúng 3 gạch đầu dòng của "F1 bổ sung": chỉ header trên cùng + authserv-id khớp
+`env.auth_serv_id`; domain `smtp.mailfrom=`/`header.from=` khớp domain người gửi; thiếu cấu hình
+thì không tự trả lời ra ngoài. Thêm 2 test đã nêu. Ghi vào docs/deploy.md cách lấy authserv-id thật
+(xem header gốc của một thư đã nhận qua Cloudflare); nếu Cloudflare Email Routing không gắn
+`Authentication-Results` cho worker thì ghi rõ điều đó trong STATUS.md, đừng đoán.
+
+N1 (không chặn) — `cleanOrphanAttachments` luôn quét lại từ đầu với `maxKeys = 2000` và không lưu
+cursor, nên bucket có hơn 2000 object thì phần sau không bao giờ được kiểm. Nếu tiện: lưu cursor vào
+KV giữa các lần cron.
+
+## PHASE 5 APPROVED
+Thời gian: 2026-12-15 22:50
+Đã kiểm: đọc diff vòng 2; `npx vitest run` → 4 files / 45 tests pass.
+- R1 đạt: chỉ tin header `Authentication-Results` trên cùng, authserv-id phải khớp `auth_serv_id`,
+  domain `smtp.mailfrom`/`header.from` phải khớp người gửi; `auth_serv_id` trống thì tắt tự trả lời
+  ra ngoài. Có test header giả nằm dưới header thật `spf=fail`, authserv-id lạ, lệch domain.
+- N1 đạt: cursor lưu KV giữa các lần cron, quét hết thì xoá cursor.
+Lưu ý cho chủ dự án: mặc định `auth_serv_id = ""` nên **tự trả lời cho thư từ bên ngoài đang tắt**
+cho tới khi điền giá trị thật (docs/deploy.md mục 3.1). Thư nội bộ vẫn tự trả lời bình thường.

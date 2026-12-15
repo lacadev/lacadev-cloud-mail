@@ -4,7 +4,8 @@ const KvConst = {
 	SEND_DAY_COUNT: 'send_day_count:',
 	ANALYSIS_ECHARTS: 'analysis_echarts:',
 	PUBLIC_KEY: "public_key:",
-	AUTO_REPLY: 'auto_reply:'
+	AUTO_REPLY: 'auto_reply:',
+	ORPHAN_CLEANUP_CURSOR: 'orphan_cleanup_cursor:'
 }
 
 export default KvConst;

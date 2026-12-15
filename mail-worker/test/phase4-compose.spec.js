@@ -165,7 +165,7 @@ describe('Phase 4 Compose Utilities', () => {
 	});
 
 	describe('4.2 Out-of-office auto-reply', () => {
-		it('evaluates header, sender, spam, and date-window guards accurately', () => {
+		it('evaluates header, sender, SPF/DMARC auth, spam, and date-window guards accurately', () => {
 			const baseUser = {
 				autoReplyEnabled: 1,
 				autoReplyBody: 'I am on vacation.',
@@ -173,56 +173,133 @@ describe('Phase 4 Compose Utilities', () => {
 				autoReplyEnd: '2026-06-10'
 			};
 			const inWindowMs = Date.UTC(2026, 5, 5, 12, 0, 0);
+			const trustedAuthServ = 'mx.cloudflare.net';
+			const passAuth = [{ key: 'Authentication-Results', value: 'mx.cloudflare.net; spf=pass smtp.mailfrom=friend@example.com; dmarc=pass header.from=example.com' }];
 
-			// Valid normal email in window
+			// Unconfigured authServId -> blocked (F1 supplement)
+			expect(shouldAutoReply({
+				headers: passAuth,
+				senderEmail: 'friend@example.com',
+				recipientEmail: 'me@example.com',
+				userRow: baseUser,
+				isSpam: false,
+				authServId: '',
+				nowMs: inWindowMs
+			})).toBe(false);
+
+			// Missing Authentication-Results on external email -> blocked (F1)
 			expect(shouldAutoReply({
 				headers: [],
 				senderEmail: 'friend@example.com',
 				recipientEmail: 'me@example.com',
 				userRow: baseUser,
 				isSpam: false,
+				authServId: trustedAuthServ,
+				nowMs: inWindowMs
+			})).toBe(false);
+
+			// spf=fail / dmarc=fail -> blocked (F1)
+			expect(shouldAutoReply({
+				headers: [{ key: 'Authentication-Results', value: 'mx.cloudflare.net; spf=fail smtp.mailfrom=friend@example.com; dmarc=fail header.from=example.com' }],
+				senderEmail: 'friend@example.com',
+				recipientEmail: 'me@example.com',
+				userRow: baseUser,
+				isSpam: false,
+				authServId: trustedAuthServ,
+				nowMs: inWindowMs
+			})).toBe(false);
+
+			// Spoofed pass header BELOW real top-most fail header -> blocked (R1)
+			expect(shouldAutoReply({
+				headers: [
+					{ key: 'Authentication-Results', value: 'mx.cloudflare.net; spf=fail smtp.mailfrom=friend@example.com' },
+					{ key: 'Authentication-Results', value: 'mx.cloudflare.net; spf=pass smtp.mailfrom=friend@example.com' }
+				],
+				senderEmail: 'friend@example.com',
+				recipientEmail: 'me@example.com',
+				userRow: baseUser,
+				isSpam: false,
+				authServId: trustedAuthServ,
+				nowMs: inWindowMs
+			})).toBe(false);
+
+			// Foreign authserv-id -> blocked (R1)
+			expect(shouldAutoReply({
+				headers: [{ key: 'Authentication-Results', value: 'untrusted.mx.test; spf=pass smtp.mailfrom=friend@example.com' }],
+				senderEmail: 'friend@example.com',
+				recipientEmail: 'me@example.com',
+				userRow: baseUser,
+				isSpam: false,
+				authServId: trustedAuthServ,
+				nowMs: inWindowMs
+			})).toBe(false);
+
+			// Domain mismatch in smtp.mailfrom / header.from -> blocked (R1)
+			expect(shouldAutoReply({
+				headers: [{ key: 'Authentication-Results', value: 'mx.cloudflare.net; spf=pass smtp.mailfrom=attacker@evil.test; dmarc=pass header.from=evil.test' }],
+				senderEmail: 'friend@example.com',
+				recipientEmail: 'me@example.com',
+				userRow: baseUser,
+				isSpam: false,
+				authServId: trustedAuthServ,
+				nowMs: inWindowMs
+			})).toBe(false);
+
+			// Valid normal email with passing top-most SPF/DMARC & matching domain in window -> allowed
+			expect(shouldAutoReply({
+				headers: passAuth,
+				senderEmail: 'friend@example.com',
+				recipientEmail: 'me@example.com',
+				userRow: baseUser,
+				isSpam: false,
+				authServId: trustedAuthServ,
 				nowMs: inWindowMs
 			})).toBe(true);
 
 			// Auto-Submitted: no -> allowed; Auto-Submitted: auto-replied / auto-generated -> blocked
 			expect(shouldAutoReply({
-				headers: [{ key: 'Auto-Submitted', value: 'no' }],
+				headers: [...passAuth, { key: 'Auto-Submitted', value: 'no' }],
 				senderEmail: 'friend@example.com',
 				recipientEmail: 'me@example.com',
 				userRow: baseUser,
+				authServId: trustedAuthServ,
 				nowMs: inWindowMs
 			})).toBe(true);
 			expect(shouldAutoReply({
-				headers: [{ key: 'Auto-Submitted', value: 'auto-replied' }],
+				headers: [...passAuth, { key: 'Auto-Submitted', value: 'auto-replied' }],
 				senderEmail: 'friend@example.com',
 				recipientEmail: 'me@example.com',
 				userRow: baseUser,
+				authServId: trustedAuthServ,
 				nowMs: inWindowMs
 			})).toBe(false);
 			expect(shouldAutoReply({
-				headers: [{ key: 'Auto-Submitted', value: 'auto-generated' }],
+				headers: [...passAuth, { key: 'Auto-Submitted', value: 'auto-generated' }],
 				senderEmail: 'friend@example.com',
 				recipientEmail: 'me@example.com',
 				userRow: baseUser,
+				authServId: trustedAuthServ,
 				nowMs: inWindowMs
 			})).toBe(false);
 
 			// List-Id -> blocked
 			expect(shouldAutoReply({
-				headers: [{ key: 'List-Id', value: '<news.example.com>' }],
+				headers: [...passAuth, { key: 'List-Id', value: '<news.example.com>' }],
 				senderEmail: 'list@example.com',
 				recipientEmail: 'me@example.com',
 				userRow: baseUser,
+				authServId: trustedAuthServ,
 				nowMs: inWindowMs
 			})).toBe(false);
 
 			// Precedence: bulk / list / junk -> blocked
 			for (const prec of ['bulk', 'list', 'junk']) {
 				expect(shouldAutoReply({
-					headers: [{ key: 'Precedence', value: prec }],
+					headers: [...passAuth, { key: 'Precedence', value: prec }],
 					senderEmail: 'news@example.com',
 					recipientEmail: 'me@example.com',
 					userRow: baseUser,
+					authServId: trustedAuthServ,
 					nowMs: inWindowMs
 				})).toBe(false);
 			}
@@ -230,35 +307,38 @@ describe('Phase 4 Compose Utilities', () => {
 			// noreply / no-reply / mailer-daemon -> blocked
 			for (const addr of ['noreply@shop.com', 'no-reply@shop.com', 'MAILER-DAEMON@mx.com', 'postmaster@mx.com']) {
 				expect(shouldAutoReply({
-					headers: [],
+					headers: [{ key: 'Authentication-Results', value: `mx.cloudflare.net; spf=pass smtp.mailfrom=${addr}` }],
 					senderEmail: addr,
 					recipientEmail: 'me@example.com',
 					userRow: baseUser,
+					authServId: trustedAuthServ,
 					nowMs: inWindowMs
 				})).toBe(false);
 			}
 
 			// Outside date range -> blocked
 			expect(shouldAutoReply({
-				headers: [],
+				headers: passAuth,
 				senderEmail: 'friend@example.com',
 				recipientEmail: 'me@example.com',
 				userRow: baseUser,
+				authServId: trustedAuthServ,
 				nowMs: Date.UTC(2026, 5, 15, 12, 0, 0)
 			})).toBe(false);
 
 			// Spam -> blocked
 			expect(shouldAutoReply({
-				headers: [],
+				headers: passAuth,
 				senderEmail: 'friend@example.com',
 				recipientEmail: 'me@example.com',
 				userRow: baseUser,
 				isSpam: true,
+				authServId: trustedAuthServ,
 				nowMs: inWindowMs
 			})).toBe(false);
 		});
 
-		it('validates settings, sends one auto-reply per 4 days without deducting quota, and avoids loops', async () => {
+		it('validates settings, sends one auto-reply per 4 days counting toward role sendCount, and avoids loops', async () => {
 			// Invalid date range rejected
 			const badDates = await apiJson('/api/my/autoReply', {
 				method: 'PUT',
@@ -320,9 +400,9 @@ describe('Phase 4 Compose Utilities', () => {
 			).bind(userB.userId).all();
 			expect(loopCheckB.results.length).toBe(0);
 
-			// User B's send_count quota MUST NOT be deducted
+			// User B's send_count quota IS counted toward role sendCount (F1)
 			const afterQuotaB = await env.db.prepare(`SELECT send_count FROM user WHERE user_id = ?`).bind(userB.userId).first();
-			expect(Number(afterQuotaB.send_count || 0)).toBe(beforeSendCountB);
+			expect(Number(afterQuotaB.send_count || 0)).toBe(beforeSendCountB + 1);
 
 			// User A sends email #2 to User B -> KV 4-day dedup prevents a second auto-reply
 			const send2 = await apiJson('/api/email/send', {
@@ -442,15 +522,20 @@ describe('Phase 4 Compose Utilities', () => {
 				return u;
 			}
 
-			const sendInbound = async (toEmail, fromAddr) => {
+			const envWithAuthServ = { ...env, auth_serv_id: 'mx.cloudflare.net' };
+			const sendInbound = async (toEmail, fromAddr, authHeader = null, customEnv = envWithAuthServ) => {
+				const resolvedAuth = authHeader !== null
+					? authHeader
+					: `Authentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom=${fromAddr}; dmarc=pass header.from=${fromAddr.split('@')[1]}`;
 				const rawStr = [
 					`From: Sender <${fromAddr}>`,
 					`To: ${toEmail}`,
 					`Subject: Hello R1`,
+					resolvedAuth,
 					`Content-Type: text/plain; charset=utf-8`,
 					``,
 					`Testing R1 permission guards`
-				].join('\r\n');
+				].filter(Boolean).join('\r\n');
 				const fakeMessage = {
 					to: toEmail,
 					from: fromAddr,
@@ -463,7 +548,7 @@ describe('Phase 4 Compose Utilities', () => {
 					setReject() {},
 					async forward() {}
 				};
-				await worker.email(fakeMessage, env, createExecutionContext());
+				await worker.email(fakeMessage, customEnv, createExecutionContext());
 			};
 
 			// Case 1: System send = CLOSE (1) -> inbound received, NO auto-reply sent, no error thrown
@@ -513,6 +598,146 @@ describe('Phase 4 Compose Utilities', () => {
 				`SELECT email_id FROM email WHERE user_id = ? AND type = 1 AND subject = 'OOO-r1noperm'`
 			).bind(userNoPerm.userId).all();
 			expect(noPermSent.results.length).toBe(0);
+		});
+
+		it('enforces 50/day auto-reply cap, role sendCount quota, and strict top-most Authentication-Results check (F1 & R1)', async () => {
+			// Create an unlimited-quota role for testing the 50/day auto-reply cap
+			const unlimitedRole = await env.db.prepare(
+				`INSERT INTO role (name, description, is_default, send_type, send_count, account_count)
+				 VALUES ('F1Unlimited', 'F1 cap test role', 0, 'internal', 0, 0)
+				 RETURNING role_id`
+			).first();
+			const sendPerms = await env.db.prepare(
+				`SELECT perm_id FROM perm WHERE perm_key IN ('email:send', 'account:query')`
+			).all();
+			for (const p of sendPerms.results || []) {
+				await env.db.prepare(`INSERT INTO role_perm (role_id, perm_id) VALUES (?, ?)`)
+					.bind(unlimitedRole.role_id, p.perm_id).run();
+			}
+
+			const userCap = await createAuthedUser({ email: `f1cap@${testDomain}`, roleId: unlimitedRole.role_id });
+			await apiJson('/api/my/autoReply', {
+				method: 'PUT',
+				token: userCap.token,
+				body: { enabled: 1, subject: 'F1-Cap-OOO', body: 'Auto reply body', start: '', end: '' }
+			});
+
+			const envWithAuthServ = { ...env, auth_serv_id: 'mx.cloudflare.net' };
+
+			const deliverInbound = async (toEmail, fromAddr, authHeaders = [], customEnv = envWithAuthServ) => {
+				const headerLines = Array.isArray(authHeaders) ? authHeaders : [authHeaders];
+				const rawStr = [
+					...headerLines,
+					`From: Sender <${fromAddr}>`,
+					`To: ${toEmail}`,
+					`Subject: Inbound from ${fromAddr}`,
+					`Content-Type: text/plain; charset=utf-8`,
+					``,
+					`Hello`
+				].filter(Boolean).join('\r\n');
+				const fakeMessage = {
+					to: toEmail,
+					from: fromAddr,
+					raw: new ReadableStream({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode(rawStr));
+							controller.close();
+						}
+					}),
+					setReject() {},
+					async forward() {}
+				};
+				await worker.email(fakeMessage, customEnv, createExecutionContext());
+			};
+
+			// 1. Missing auth_serv_id config -> 0 auto-replies even with valid header
+			await deliverInbound(
+				userCap.email,
+				`unconf@${testDomain}`,
+				[`Authentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom=unconf@${testDomain}`],
+				{ ...env, auth_serv_id: '' }
+			);
+			// 2. Missing Authentication-Results -> 0 auto-replies
+			await deliverInbound(userCap.email, `noauth@${testDomain}`, []);
+			// 3. spf=fail -> 0 auto-replies
+			await deliverInbound(
+				userCap.email,
+				`badspf@${testDomain}`,
+				[`Authentication-Results: mx.cloudflare.net; spf=fail smtp.mailfrom=badspf@${testDomain}; dmarc=fail header.from=${testDomain}`]
+			);
+			// 4. Spoofed pass header BELOW real top-most spf=fail header -> 0 auto-replies
+			await deliverInbound(
+				userCap.email,
+				`spoofbelow@${testDomain}`,
+				[
+					`Authentication-Results: mx.cloudflare.net; spf=fail smtp.mailfrom=spoofbelow@${testDomain}`,
+					`Authentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom=spoofbelow@${testDomain}`
+				]
+			);
+			// 5. Foreign authserv-id -> 0 auto-replies
+			await deliverInbound(
+				userCap.email,
+				`foreignmx@${testDomain}`,
+				[`Authentication-Results: foreign.mx.evil; spf=pass smtp.mailfrom=foreignmx@${testDomain}`]
+			);
+			// 6. Passing result for mismatched domain -> 0 auto-replies
+			await deliverInbound(
+				userCap.email,
+				`mismatch@${testDomain}`,
+				[`Authentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom=attacker@other.evil; dmarc=pass header.from=other.evil`]
+			);
+
+			const authBlocked = await env.db.prepare(
+				`SELECT email_id FROM email WHERE user_id = ? AND type = 1 AND subject = 'F1-Cap-OOO'`
+			).bind(userCap.userId).all();
+			expect(authBlocked.results.length).toBe(0);
+
+			// 7. 51 distinct senders with valid top-most Authentication-Results -> exact 50 auto-replies
+			for (let i = 1; i <= 51; i++) {
+				const sender = `sender${i}@${testDomain}`;
+				await deliverInbound(
+					userCap.email,
+					sender,
+					[`Authentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom=${sender}; dmarc=pass header.from=${testDomain}`]
+				);
+			}
+
+			const capSent = await env.db.prepare(
+				`SELECT email_id FROM email WHERE user_id = ? AND type = 1 AND subject = 'F1-Cap-OOO'`
+			).bind(userCap.userId).all();
+			expect(capSent.results.length).toBe(50);
+
+			// 8. Role sendCount = 2 -> stops after 2 auto-replies and updates send_count
+			const quotaRole = await env.db.prepare(
+				`INSERT INTO role (name, description, is_default, send_type, send_count, account_count)
+				 VALUES ('F1Quota2', 'Quota 2 role', 0, 'day', 2, 0)
+				 RETURNING role_id`
+			).first();
+			for (const p of sendPerms.results || []) {
+				await env.db.prepare(`INSERT INTO role_perm (role_id, perm_id) VALUES (?, ?)`)
+					.bind(quotaRole.role_id, p.perm_id).run();
+			}
+			const userQ2 = await createAuthedUser({ email: `f1q2@${testDomain}`, roleId: quotaRole.role_id });
+			await apiJson('/api/my/autoReply', {
+				method: 'PUT',
+				token: userQ2.token,
+				body: { enabled: 1, subject: 'F1-Q2-OOO', body: 'Away', start: '', end: '' }
+			});
+
+			for (let i = 1; i <= 3; i++) {
+				await deliverInbound(
+					userQ2.email,
+					`qsender${i}@${testDomain}`,
+					[`Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=${testDomain}`]
+				);
+			}
+			const q2Sent = await env.db.prepare(
+				`SELECT email_id FROM email WHERE user_id = ? AND type = 1 AND subject = 'F1-Q2-OOO'`
+			).bind(userQ2.userId).all();
+			expect(q2Sent.results.length).toBe(2);
+
+			const q2User = await env.db.prepare(`SELECT send_count FROM user WHERE user_id = ?`).bind(userQ2.userId).first();
+			expect(Number(q2User.send_count)).toBe(2);
 		});
 	});
 

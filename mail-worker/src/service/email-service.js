@@ -149,7 +149,7 @@ function shouldExpandThread(params) {
 }
 
 //规范化收件地址列表：去空格、转小写去重、排除已出现在 exclude 中的地址
-function normalizeAddressList(list, exclude = []) {
+export function normalizeAddressList(list, exclude = []) {
 	if (!Array.isArray(list)) {
 		list = list ? [list] : [];
 	}
@@ -602,15 +602,15 @@ const emailService = {
 
 		}
 
-		//如果不是管理员，权限设置了发送次数（自动回复不扣减额度）
-		if (!isAutoReply && c.env.admin !== userRow.email && roleRow.sendCount) {
+		//如果不是管理员，权限设置了发送次数（自动回复也计入角色限额）
+		if (c.env.admin !== userRow.email && roleRow.sendCount) {
 
-			if (userRow.sendCount >= roleRow.sendCount) {
+			if (Number(userRow.sendCount) >= roleRow.sendCount) {
 				if (roleRow.sendType === 'day') throw new BizError(t('daySendLimit'), 403);
 				if (roleRow.sendType === 'count') throw new BizError(t('totalSendLimit'), 403);
 			}
 
-			if (userRow.sendCount + allRecipients.length > roleRow.sendCount) {
+			if (Number(userRow.sendCount) + allRecipients.length > roleRow.sendCount) {
 				if (roleRow.sendType === 'day') throw new BizError(t('daySendLack'), 403);
 				if (roleRow.sendType === 'count') throw new BizError(t('totalSendLack'), 403);
 			}
@@ -784,8 +784,8 @@ const emailService = {
 			}
 		}
 
-		//如果权限有发送次数增加用户发送次数（定时发送推迟到真正发出时扣减；自动回复不扣减）
-		if (!isScheduled && !isAutoReply && roleRow.sendCount && roleRow.sendType !== 'internal') {
+		//如果权限有发送次数增加用户发送次数（定时发送推迟到真正发出时扣减；自动回复同样计入）
+		if (!isScheduled && roleRow.sendCount && roleRow.sendType !== 'internal') {
 			await userService.incrUserSendCount(c, allRecipients.length, userId);
 		}
 
@@ -1157,7 +1157,8 @@ const emailService = {
 								accountRow: recipientAccount,
 								incomingEmail: emailRow,
 								headers: [],
-								isSpam: false
+								isSpam: false,
+								isInternal: true
 							});
 						}
 					} catch (autoReplyErr) {

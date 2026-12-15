@@ -41,6 +41,7 @@ analysis_cache = false			# Whether to enable analysis data caching
 orm_log = false			# Whether to log SQL queries
 domain = ["lacadev.com"]				# Multiple mail domains can be configured. Example: ["example1.com","example2.com"]
 admin = "admin@lacadev.com"				# Admin email address. Example: admin@example.com
+auth_serv_id = ""					# Trusted authserv-id in top-most Authentication-Results header for external auto-reply (leave empty to disable external auto-reply; see docs/deploy.md)
 # jwt_secret: set with "wrangler secret put jwt_secret"
 
 [build]

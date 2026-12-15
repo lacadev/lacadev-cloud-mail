@@ -3,6 +3,7 @@ import { att } from '../entity/att';
 import { and, eq, isNull, inArray, desc } from 'drizzle-orm';
 import r2Service from './r2-service';
 import constant from '../const/constant';
+import KvConst from '../const/kv-const';
 import fileUtils from '../utils/file-utils';
 import { attConst } from '../const/entity-const';
 import { parseHTML } from 'linkedom';
@@ -267,6 +268,75 @@ const attService = {
 			return []
 		}
 		return orm(c).select().from(att).where(inArray(att.key, keys)).orderBy(desc(att.attId)).groupBy(att.key).all();
+	},
+
+	async cleanOrphanAttachments(c, { dryRun = true, maxKeys = 2000, persistCursor = false } = {}) {
+		const prefix = constant.ATTACHMENT_PREFIX;
+		const orphans = [];
+		let scanned = 0;
+		let cursor = persistCursor ? (await c.env.kv.get(KvConst.ORPHAN_CLEANUP_CURSOR)) || undefined : undefined;
+		let hasMore = false;
+		let nextCursor = null;
+		let storageType = await r2Service.storageType(c);
+
+		while (scanned < maxKeys) {
+			const remaining = maxKeys - scanned;
+			const page = await r2Service.listKeys(c, prefix, cursor, Math.min(500, remaining));
+			storageType = page.storageType;
+			const keys = page.keys || [];
+			if (keys.length === 0) {
+				hasMore = false;
+				nextCursor = null;
+				break;
+			}
+
+			scanned += keys.length;
+
+			// Query D1 in chunks of 50 to stay well within SQLite bind parameter limits
+			const CHUNK_SIZE = 50;
+			for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
+				const chunk = keys.slice(i, i + CHUNK_SIZE);
+				const placeholders = chunk.map(() => '?').join(', ');
+				const res = await c.env.db
+					.prepare(`SELECT DISTINCT key FROM attachments WHERE key IN (${placeholders})`)
+					.bind(...chunk)
+					.all();
+				const referenced = new Set((res.results || []).map(r => r.key));
+				for (const key of chunk) {
+					if (!referenced.has(key)) {
+						orphans.push(key);
+					}
+				}
+			}
+
+			if (!page.truncated || !page.cursor) {
+				hasMore = false;
+				nextCursor = null;
+				break;
+			}
+			hasMore = true;
+			nextCursor = page.cursor;
+			cursor = page.cursor;
+		}
+
+		if (persistCursor) {
+			if (hasMore && nextCursor) {
+				await c.env.kv.put(KvConst.ORPHAN_CLEANUP_CURSOR, nextCursor);
+			} else {
+				await c.env.kv.delete(KvConst.ORPHAN_CLEANUP_CURSOR);
+			}
+		}
+
+		if (dryRun) {
+			console.log(`[orphan-cleanup][dry-run] storage=${storageType} scanned=${scanned} orphans=${orphans.length} hasMore=${hasMore}`, orphans);
+			return { storageType, dryRun: true, scanned, orphans, deleted: 0, hasMore, nextCursor };
+		}
+
+		console.log(`[orphan-cleanup] storage=${storageType} scanned=${scanned} deleting=${orphans.length} hasMore=${hasMore}`, orphans);
+		if (orphans.length > 0) {
+			await this.batchDelete(c, orphans);
+		}
+		return { storageType, dryRun: false, scanned, orphans, deleted: orphans.length, hasMore, nextCursor };
 	}
 };
 
