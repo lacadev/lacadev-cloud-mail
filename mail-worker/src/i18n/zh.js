@@ -66,6 +66,13 @@ const zh = {
 	notAdmin: '输入的邮箱不是管理员邮箱',
 	emailExistDatabase: '有邮箱已存在数据库中',
 	notConfigOss: '对象存储未配置',
+	initSecretMismatch: '初始化密钥不匹配',
+	accessDenied: '拒绝访问',
+	emailNotExist: '邮件不存在',
+	webhookNotConfigured: '未配置 Webhook 密钥',
+	webhookVerifyFail: 'Webhook 签名验证失败',
+	webhookInvalidBody: '无效的 Webhook 请求体',
+	tooManyAttempts: '操作过于频繁，请稍后再试',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",

@@ -20,12 +20,12 @@ const jwtUtils = {
 		};
 
 		const now = Math.floor(Date.now() / 1000);
-		const exp = expiresInSeconds ? now + expiresInSeconds : undefined;
+		const exp = typeof expiresInSeconds === 'number' ? now + expiresInSeconds : undefined;
 
 		const fullPayload = {
 			...payload,
 			iat: now,
-			...(exp ? { exp } : {})
+			...(exp !== undefined ? { exp } : {})
 		};
 
 		const headerStr = base64url(encoder.encode(JSON.stringify(header)));
@@ -48,7 +48,12 @@ const jwtUtils = {
 
 	async verifyToken(c, token) {
 		try {
-			const [headerB64, payloadB64, signatureB64] = token.split('.');
+			if (!token || typeof token !== 'string' || !c.env?.jwt_secret) return null;
+
+			const parts = token.split('.');
+			if (parts.length !== 3) return null;
+
+			const [headerB64, payloadB64, signatureB64] = parts;
 
 			if (!headerB64 || !payloadB64 || !signatureB64) return null;
 
@@ -74,7 +79,7 @@ const jwtUtils = {
 			const payload = JSON.parse(payloadJson);
 
 			const now = Math.floor(Date.now() / 1000);
-			if (payload.exp && payload.exp < now) return null;
+			if (payload.exp !== undefined && (typeof payload.exp !== 'number' || payload.exp <= now)) return null;
 
 			return payload;
 

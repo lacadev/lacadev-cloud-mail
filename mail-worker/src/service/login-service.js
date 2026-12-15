@@ -19,10 +19,15 @@ import dayjs from 'dayjs';
 import { toUtc } from '../utils/date-uitil';
 import { t } from '../i18n/i18n.js';
 import verifyRecordService from './verify-record-service';
+import rateLimit from '../utils/rate-limit';
 
 const loginService = {
 
 	async register(c, params, oauth = false) {
+
+		if (!oauth) {
+			await rateLimit.assertRegisterAllowed(c);
+		}
 
 		const { email, password, token, code } = params;
 
@@ -203,6 +208,10 @@ const loginService = {
 
 		const { email, password } = params;
 
+		if (!noVerifyPwd) {
+			await rateLimit.assertLoginAllowed(c, email);
+		}
+
 		if ((!email || !password) && !noVerifyPwd) {
 			throw new BizError(t('emailAndPwdEmpty'));
 		}
@@ -210,19 +219,33 @@ const loginService = {
 		const userRow = await userService.selectByEmailIncludeDel(c, email);
 
 		if (!userRow) {
+			if (!noVerifyPwd) {
+				await rateLimit.recordLoginFailure(c, email);
+			}
 			throw new BizError(t('notExistUser'));
 		}
 
 		if(userRow.isDel === isDel.DELETE) {
+			if (!noVerifyPwd) {
+				await rateLimit.recordLoginFailure(c, email);
+			}
 			throw new BizError(t('isDelUser'));
 		}
 
 		if(userRow.status === userConst.status.BAN) {
+			if (!noVerifyPwd) {
+				await rateLimit.recordLoginFailure(c, email);
+			}
 			throw new BizError(t('isBanUser'));
 		}
 
 		if (!await cryptoUtils.verifyPassword(password, userRow.salt, userRow.password) && !noVerifyPwd) {
+			await rateLimit.recordLoginFailure(c, email);
 			throw new BizError(t('IncorrectPwd'));
+		}
+
+		if (!noVerifyPwd) {
+			await rateLimit.resetLoginEmailLimit(c, email);
 		}
 
 		const uuid = uuidv4();

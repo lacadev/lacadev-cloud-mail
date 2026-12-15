@@ -1,14 +1,16 @@
 import settingService from '../service/setting-service';
 import emailUtils from '../utils/email-utils';
 import {emailConst} from "../const/entity-const";
+import cryptoUtils from '../utils/crypto-utils';
+import { t } from '../i18n/i18n';
 
 const dbInit = {
-	async init(c) {
+	async init(c, secret) {
 
-		const secret = c.req.param('secret');
+		const expectedSecret = c.env.jwt_secret;
 
-		if (secret !== c.env.jwt_secret) {
-			return c.text('❌ JWT secret mismatch');
+		if (!expectedSecret || !secret || !cryptoUtils.timingSafeEqual(secret, expectedSecret)) {
+			return c.text(t('initSecretMismatch'), 401);
 		}
 
 		await this.intDB(c);
@@ -31,8 +33,19 @@ const dbInit = {
 		await this.v3_0DB(c);
 		await this.v3_1DB(c);
 		await this.defRoleNameEn(c);
+		await this.v3_2DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v3_2DB(c) {
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS rate_limit (
+				rl_key TEXT PRIMARY KEY,
+				count INTEGER NOT NULL,
+				reset_at INTEGER NOT NULL
+			)
+		`).run();
 	},
 
 	// Default role used to be seeded in Chinese. Rename it only while it still holds the untouched seed values.

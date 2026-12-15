@@ -96,6 +96,14 @@ http.interceptors.response.use((res) => {
                 grouping: true
             })
             ElMessage.error('')
+        } else if (error.response?.status === 429) {
+            ElMessage({
+                message: error.response.data?.message || i18n.global.t('tooManyAttempts'),
+                type: 'error',
+                plain: true,
+                grouping: true,
+                repeatNum: -4,
+            })
         } else if (error.response) {
             ElMessage({
                 message: i18n.global.t('serverBusyErrorMsg'),

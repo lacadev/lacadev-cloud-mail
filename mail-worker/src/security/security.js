@@ -116,7 +116,7 @@ app.use('*', async (c, next) => {
 
 	const result = await jwtUtils.verifyToken(c, jwt);
 
-	if (!result) {
+	if (!result || result.purpose !== undefined) {
 		throw new BizError(t('authExpired'), 401);
 	}
 

@@ -25,6 +25,10 @@ app.onError((err, c) => {
 		return c.json(result.fail('D1数据库未绑定 D1 database not bound',502));
 	}
 
+	if (err.code === 429) {
+		return c.json(result.fail(err.message, 429), 429);
+	}
+
 	return c.json(result.fail(err.message, err.code));
 });
 

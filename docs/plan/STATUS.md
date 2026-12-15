@@ -1,3 +1,83 @@
 # STATUS — Antigravity ghi tiến độ vào đây
 
 Thêm mục mới vào cuối file theo mẫu trong `PLAN.md`. Không sửa mục cũ.
+
+
+## PHASE 1 READY FOR REVIEW
+Thời gian: 2026-12-15 12:27
+Đã làm: 1.1, 1.2, 1.3, 1.4, 1.5
+Chưa làm / lệch plan (lý do):
+- Không có mục nào bỏ sót.
+- Lưu ý cấu hình: đã cập nhật `mail-worker/vitest.config.js` (trỏ `configPath` từ `./wrangler.jsonc` không tồn tại sang `./wrangler-dev.toml` và tạm loại trừ file mẫu `test/index.spec.js` cho tới Phase 5.2) để `npx vitest run` chạy được; đồng thời xoá luôn chuỗi `jwt_secret` mẫu trong `mail-worker/wrangler-test.toml` để đảm bảo không còn chuỗi secret nào trong các file `.toml` ngoài `wrangler-dev.toml`.
+File đã sửa:
+- mail-worker/wrangler.toml
+- mail-worker/wrangler-test.toml
+- mail-worker/vitest.config.js
+- mail-worker/src/api/init-api.js
+- mail-worker/src/api/resend-api.js
+- mail-worker/src/api/telegram-api.js
+- mail-worker/src/const/kv-const.js
+- mail-worker/src/hono/hono.js
+- mail-worker/src/i18n/en.js
+- mail-worker/src/i18n/vi.js
+- mail-worker/src/i18n/zh.js
+- mail-worker/src/init/init.js
+- mail-worker/src/security/security.js
+- mail-worker/src/service/email-service.js
+- mail-worker/src/service/login-service.js
+- mail-worker/src/service/telegram-service.js
+- mail-worker/src/utils/crypto-utils.js
+- mail-worker/src/utils/jwt-utils.js
+- mail-vue/src/axios/index.js
+- mail-vue/src/i18n/en.js
+- mail-vue/src/i18n/vi.js
+- mail-vue/src/i18n/zh.js
+File mới:
+- docs/deploy.md
+- mail-worker/src/utils/webhook-verify.js
+- mail-worker/src/utils/rate-limit.js
+- mail-worker/test/phase1-security.spec.js
+Migration mới: không có
+Key i18n mới:
+- tooManyAttempts (en/vi/zh, frontend + backend)
+- initSecretMismatch, accessDenied, emailNotExist, webhookNotConfigured, webhookVerifyFail, webhookInvalidBody (en/vi/zh, backend)
+Kiểm tra:
+- pnpm run build (`cd mail-vue && pnpm run build`): thành công — `✓ built in 6.11s` (PWA generated `../mail-worker/dist/sw.js` và `../mail-worker/dist/workbox-1ec72418.js`)
+- esbuild kiểm cú pháp 17 file backend đã sửa/tạo mới: `All 17 backend files syntax OK`
+- vitest (`cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`): `Test Files  1 passed (1)`, `Tests  17 passed (17)` (Duration 4.03s; lưu ý môi trường runner có sẵn `NODE_EXTRA_CA_CERTS=/etc/ssl/cert.pem` gây lỗi OpenSSL trong `workerd` nên cần unset biến này khi chạy trên môi trường có biến đó)
+- chạy thử: khởi chạy `pnpm dev` ở cả `mail-worker` (port 8788 do 8787 đang bận) và `mail-vue` (port 3002 do 3001 đang bận), kiểm tra:
+  - `grep -rn "secret" mail-worker/*.toml`: không còn chuỗi secret thật nào ngoài `wrangler-dev.toml`
+  - `POST /api/init` với `x-init-secret` đúng -> HTTP 200 `success`; sai secret -> HTTP 401 `Invalid init secret`
+  - `POST /api/webhooks` khi chưa cấu hình secret -> HTTP 401 `Webhook secret is not configured`
+  - 11 lần `POST /api/login` sai liên tiếp cùng IP (`cf-connecting-ip: 203.0.113.55`) -> lần 1–10 trả HTTP 200 (lỗi nghiệp vụ `code: 501`), lần 11 trả HTTP 429 `{"code":429,"message":"Too many attempts. Please try again later"}`, kiểm tra header `accept-language: vi` trả HTTP 429 `{"code":429,"message":"Thử quá nhiều lần. Vui lòng thử lại sau"}`
+  - Vite dev server trả HTTP 200; đăng nhập hợp lệ trên worker dev đã xác minh qua vitest (trả JWT và reset bộ đếm email)
+  - Đã tắt cả hai dev server sau khi kiểm tra xong
+Cần duyệt: không (không cài package mới, không xoá file)
+Việc chủ dự án phải tự làm:
+- Tạo khoá `jwt_secret` mới bằng `openssl rand -base64 48`, sau đó chạy `cd mail-worker && npx wrangler secret put jwt_secret` (khoá cũ từng nằm trong `wrangler.toml` và lịch sử git nên bắt buộc phải thay; lưu ý đổi khoá sẽ làm mọi người dùng hiện tại bị đăng xuất và link Telegram cũ hết hiệu lực).
+- Nếu đang dùng Resend webhook (`POST /api/webhooks`), lấy signing secret (`whsec_...`) trong Resend Dashboard và thiết lập bằng `cd mail-worker && npx wrangler secret put resend_webhook_secret`.
+
+
+## PHASE 1 READY FOR REVIEW (round 2)
+Thời gian: 2026-12-15 12:40
+Đã làm: sửa R1 (chuyển rate-limit từ KV sang D1 với UPSERT nguyên tử, fail-open, migration `v3_2DB`, dọn cron hằng ngày, bổ sung test song song 20 request và test fail-open) và N1 (`getClientIp` chỉ đọc `cf-connecting-ip`, bỏ fallback `x-forwarded-for`).
+Chưa làm / lệch plan (lý do):
+- Đổi lưu trữ rate-limit ở 1.5 từ KV sang D1 theo yêu cầu R1 trong `docs/plan/REVIEW.md`.
+File đã sửa (trong round 2):
+- mail-worker/src/init/init.js
+- mail-worker/src/utils/rate-limit.js
+- mail-worker/src/const/kv-const.js (bỏ `KvConst.RATE_LIMIT`, trở lại nguyên bản)
+- mail-worker/src/index.js
+- mail-worker/test/phase1-security.spec.js
+File mới (trong round 2):
+- mail-worker/src/entity/rate-limit.js
+Migration mới: `v3_2DB` (tạo bảng `rate_limit (rl_key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL)`, gọi sau `defRoleNameEn`)
+Key i18n mới: không thêm mới trong round 2 (giữ nguyên các key từ round 1)
+Kiểm tra:
+- pnpm run build (`cd mail-vue && pnpm run build`): thành công — `✓ built in 5.74s`
+- esbuild kiểm cú pháp 5 file backend sửa/tạo trong round 2: `All 5 round-2 backend files syntax OK`
+- vitest (`cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`): `Test Files  1 passed (1)`, `Tests  21 passed (21)` (Duration 4.02s — gồm thêm test 20 request song song giới hạn 10 cho đúng 10 được phép, test fail-open khi chưa có bảng `rate_limit`, test `clearExpired`, test `getClientIp`)
+- chạy thử: chạy `pnpm dev` trong `mail-worker` (port 8788), gọi `POST /api/init` 2 lần liên tiếp đều trả HTTP 200 `success` (tạo bảng `rate_limit` và kiểm idempotent), gửi 11 lần `POST /api/login` sai cùng `cf-connecting-ip` -> lần 1–10 trả HTTP 200 (`code: 501`), lần 11 trả HTTP 429 (`Too many attempts. Please try again later`). Đã tắt dev server sau khi xong.
+Cần duyệt: không
+Việc chủ dự án phải tự làm:
+- Giống round 1 (`wrangler secret put jwt_secret`, `wrangler secret put resend_webhook_secret`), và nhớ chạy `POST /api/init` với header `x-init-secret` sau khi deploy để tạo bảng `rate_limit` (trước khi chạy `init`, rate-limit sẽ fail-open nên không làm gián đoạn đăng nhập).

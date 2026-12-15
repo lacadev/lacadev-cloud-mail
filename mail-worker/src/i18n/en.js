@@ -66,6 +66,13 @@ const en = {
 	notAdmin: 'The entered email is not an administrator email',
 	emailExistDatabase: 'Email already exists in the database',
 	notConfigOss: 'Object storage not configured',
+	initSecretMismatch: 'Invalid init secret',
+	accessDenied: 'Access denied',
+	emailNotExist: 'The email does not exist',
+	webhookNotConfigured: 'Webhook secret is not configured',
+	webhookVerifyFail: 'Invalid webhook signature',
+	webhookInvalidBody: 'Invalid webhook payload',
+	tooManyAttempts: 'Too many attempts. Please try again later',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send Email",

@@ -24,6 +24,7 @@ import { att } from '../entity/att';
 import telegramService from './telegram-service';
 import verifyUtils from '../utils/verify-utils';
 import r2Service from './r2-service';
+import rateLimit from '../utils/rate-limit';
 
 //规范化收件地址列表：去空格、转小写去重、排除已出现在 exclude 中的地址
 function normalizeAddressList(list, exclude = []) {
@@ -178,6 +179,8 @@ const emailService = {
 
 	//邮件发送
 	async send(c, params, userId) {
+
+		await rateLimit.assertSendAllowed(c, userId);
 
 		let {
 			accountId, //发送账号id

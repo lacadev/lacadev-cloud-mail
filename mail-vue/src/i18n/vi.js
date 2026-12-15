@@ -257,6 +257,7 @@ const vi = {
     timeoutErrorMsg: 'Quá thời gian chờ. Thử lại sau',
     serverBusyErrorMsg: 'Máy chủ đang bận. Thử lại sau',
     reqFailErrorMsg: 'Yêu cầu thất bại. Thử lại sau',
+    tooManyAttempts: 'Thử quá nhiều lần. Vui lòng thử lại sau',
     message: 'Tin nhắn',
     language: 'Ngôn ngữ',
     totalUserAccount: '{msg}',

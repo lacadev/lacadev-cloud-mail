@@ -34,6 +34,21 @@ const saltHashUtils = {
 			result += chars.charAt(Math.floor(Math.random() * chars.length));
 		}
 		return result;
+	},
+
+	timingSafeEqual(a, b) {
+		if ((typeof a !== 'string' && !(a instanceof Uint8Array)) ||
+			(typeof b !== 'string' && !(b instanceof Uint8Array))) {
+			return false;
+		}
+		const bufA = typeof a === 'string' ? encoder.encode(a) : a;
+		const bufB = typeof b === 'string' ? encoder.encode(b) : b;
+		const maxLen = Math.max(bufA.length, bufB.length);
+		let diff = bufA.length ^ bufB.length;
+		for (let i = 0; i < maxLen; i++) {
+			diff |= (bufA[i] ?? 0) ^ (bufB[i] ?? 0);
+		}
+		return diff === 0;
 	}
 };
 

@@ -13,6 +13,10 @@ import emailTextTemplate from '../template/email-text';
 import emailHtmlTemplate from '../template/email-html';
 import verifyUtils from '../utils/verify-utils';
 import domainUtils from "../utils/domain-uitls";
+import { t } from '../i18n/i18n';
+
+const TG_EMAIL_TOKEN_PURPOSE = 'tg-email';
+const TG_EMAIL_TOKEN_EXPIRE = 60 * 60 * 24 * 7;
 
 const telegramService = {
 
@@ -22,23 +26,41 @@ const telegramService = {
 
 		const result = await jwtUtils.verifyToken(c, token);
 
-		if (!result) {
-			return emailTextTemplate('Access denied')
+		if (!result || result.purpose !== TG_EMAIL_TOKEN_PURPOSE || typeof result.exp !== 'number') {
+			return {
+				status: 401,
+				content: emailTextTemplate(t('accessDenied')),
+				maxAge: 0
+			};
 		}
 
 		const emailRow = await orm(c).select().from(email).where(eq(email.emailId, result.emailId)).get();
 
 		if (emailRow) {
+			const now = Math.floor(Date.now() / 1000);
+			const maxAge = Math.max(0, result.exp - now);
 
 			if (emailRow.content) {
 				const { r2Domain } = await settingService.query(c);
-				return emailHtmlTemplate(emailRow.content || '', r2Domain)
+				return {
+					status: 200,
+					content: emailHtmlTemplate(emailRow.content || '', r2Domain),
+					maxAge
+				};
 			} else {
-				return emailTextTemplate(emailRow.text || '')
+				return {
+					status: 200,
+					content: emailTextTemplate(emailRow.text || ''),
+					maxAge
+				};
 			}
 
 		} else {
-			return emailTextTemplate('The email does not exist')
+			return {
+				status: 404,
+				content: emailTextTemplate(t('emailNotExist')),
+				maxAge: 0
+			};
 		}
 
 	},
@@ -49,7 +71,11 @@ const telegramService = {
 
 		const tgChatIds = tgChatId.split(',');
 
-		const jwtToken = await jwtUtils.generateToken(c, { emailId: email.emailId })
+		const jwtToken = await jwtUtils.generateToken(
+			c,
+			{ emailId: email.emailId, purpose: TG_EMAIL_TOKEN_PURPOSE },
+			TG_EMAIL_TOKEN_EXPIRE
+		)
 
 		const webAppUrl = customDomain ? `${domainUtils.toOssDomain(customDomain)}/api/telegram/getEmail/${jwtToken}` : 'https://www.cloudflare.com/404'
 		const inlineKeyboard = [

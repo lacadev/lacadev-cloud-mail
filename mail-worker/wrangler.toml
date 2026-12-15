@@ -41,7 +41,7 @@ analysis_cache = false			# Whether to enable analysis data caching
 orm_log = false			# Whether to log SQL queries
 domain = ["lacadev.com"]				# Multiple mail domains can be configured. Example: ["example1.com","example2.com"]
 admin = "admin@lacadev.com"				# Admin email address. Example: admin@example.com
-jwt_secret = "mooms.dev@230894!2024"			# JWT secret key, can be any random string
+# jwt_secret: set with "wrangler secret put jwt_secret"
 
 [build]
 command = "pnpm --prefix ../mail-vue install && pnpm --prefix ../mail-vue run build"

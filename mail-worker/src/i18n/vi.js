@@ -66,6 +66,13 @@ const vi = {
 	notAdmin: 'Email đã nhập không phải email quản trị',
 	emailExistDatabase: 'Email đã tồn tại trong cơ sở dữ liệu',
 	notConfigOss: 'Chưa cấu hình lưu trữ đối tượng',
+	initSecretMismatch: 'Mã bí mật khởi tạo không hợp lệ',
+	accessDenied: 'Không có quyền truy cập',
+	emailNotExist: 'Thư không tồn tại',
+	webhookNotConfigured: 'Chưa cấu hình khoá bí mật webhook',
+	webhookVerifyFail: 'Chữ ký webhook không hợp lệ',
+	webhookInvalidBody: 'Nội dung webhook không hợp lệ',
+	tooManyAttempts: 'Thử quá nhiều lần. Vui lòng thử lại sau',
 	perms: {
 		"邮件": "Thư",
 		"邮件发送": "Gửi thư",
