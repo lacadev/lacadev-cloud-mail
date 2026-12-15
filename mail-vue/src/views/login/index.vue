@@ -1,19 +1,13 @@
 <template>
-  <div id="login-box" :style=" background ? 'background: var(--el-bg-color)' : ''" v-loading="oauthLoading" element-loading-text="登录中...">
-    <div id="background-wrap" v-if="!settingStore.settings.background">
-      <div class="x1 cloud"></div>
-      <div class="x2 cloud"></div>
-      <div class="x3 cloud"></div>
-      <div class="x4 cloud"></div>
-      <div class="x5 cloud"></div>
-    </div>
-    <div v-else :style="background"></div>
+  <div id="login-box" :class="['ls-phase-' + phase, {'has-custom-bg': !!background}]" v-loading="oauthLoading" element-loading-text="登录中...">
+    <LoginScene v-if="!settingStore.settings.background" @phase="(p) => phase = p" />
+    <div v-else class="custom-bg" :style="background"></div>
     <div class="form-wrapper">
       <div class="container">
         <span class="form-title">{{ settingStore.settings.title }}</span>
-        <span class="form-desc" v-if="show === 'login'">{{ $t('loginTitle') }}</span>
-        <span class="form-desc" v-else>{{ $t('regTitle') }}</span>
+        <span class="form-desc" :class="{'typed-done': typedDone}" :aria-label="descText">{{ typedDesc }}</span>
         <div v-show="show === 'login'">
+          <label class="lf-label">{{ $t('emailAccount') }}</label>
           <el-input :class="!hideLoginDomain ? 'email-input' : ''" v-model="form.email"
                     type="text" :placeholder="$t('emailAccount')" autocomplete="off">
             <template #append v-if="!hideLoginDomain">
@@ -32,14 +26,15 @@
                       :value="item"
                   />
                 </el-select>
-                <div style="color: var(--el-text-color-primary)">
+                <div style="color: var(--lf-input-text)">
                   <span>{{ suffix }}</span>
                   <Icon class="setting-icon" icon="mingcute:down-small-fill" width="20" height="20"/>
                 </div>
               </div>
             </template>
           </el-input>
-          <el-input v-model="form.password" :placeholder="$t('password')" type="password" autocomplete="off">
+          <label class="lf-label">{{ $t('password') }}</label>
+          <el-input v-model="form.password" :placeholder="$t('password')" type="password" show-password autocomplete="off" @keyup.enter="submit">
           </el-input>
           <el-button class="btn" type="primary" @click="submit" :loading="loginLoading"
           >{{ $t('loginBtn') }}
@@ -49,6 +44,7 @@
           </el-button>
         </div>
         <div v-show="show !== 'login'">
+          <label class="lf-label">{{ $t('emailAccount') }}</label>
           <el-input :class="!hideLoginDomain ? 'email-input' : ''" v-model="registerForm.email" type="text" :placeholder="$t('emailAccount')"
                     autocomplete="off">
             <template #append v-if="!hideLoginDomain">
@@ -74,8 +70,10 @@
               </div>
             </template>
           </el-input>
-          <el-input v-model="registerForm.password" :placeholder="$t('password')" type="password" autocomplete="off"/>
-          <el-input v-model="registerForm.confirmPassword" :placeholder="$t('confirmPwd')" type="password"
+          <label class="lf-label">{{ $t('password') }}</label>
+          <el-input v-model="registerForm.password" :placeholder="$t('password')" type="password" show-password autocomplete="off"/>
+          <label class="lf-label">{{ $t('confirmPwd') }}</label>
+          <el-input v-model="registerForm.confirmPassword" :placeholder="$t('confirmPwd')" type="password" show-password
                     autocomplete="off"/>
           <el-input v-if="settingStore.settings.regKey === 0" v-model="registerForm.code" :placeholder="$t('regKey')"
                     type="text" autocomplete="off"/>
@@ -89,7 +87,7 @@
                data-after-interactive-callback="loadAfter"
                data-before-interactive-callback="loadBefore"
           >
-            <span style="font-size: 12px;color: #F56C6C" v-if="botJsError">{{ $t('verifyModuleFailed') }}</span>
+            <span style="font-size: 12px;color: var(--el-color-danger)" v-if="botJsError">{{ $t('verifyModuleFailed') }}</span>
           </div>
           <el-button class="btn" style="margin: 0" type="primary" @click="submitRegister" :loading="registerLoading"
           >{{ $t('regBtn') }}
@@ -141,14 +139,15 @@
       </div>
     </el-dialog>
     <a v-show="settingStore.settings.projectLink" class="github" href="https://github.com/maillab/cloud-mail">
-      <Icon icon="mingcute:github-line" color="#1890ff" width="20" height="20" />
+      <Icon icon="mingcute:github-line" style="color: var(--el-text-color-primary)" width="20" height="20" />
     </a>
   </div>
 </template>
 
 <script setup>
 import router from "@/router";
-import {computed, nextTick, reactive, ref} from "vue";
+import {computed, nextTick, reactive, ref, watch, onUnmounted} from "vue";
+import LoginScene from "@/components/login-scene/index.vue";
 import {login} from "@/request/login.js";
 import {register} from "@/request/login.js";
 import {websiteConfig} from "@/request/setting.js";
@@ -174,6 +173,40 @@ const bindLoading = ref(false)
 const oauthLoading = ref(false);
 const showBindForm = ref(false);
 const show = ref('login')
+
+// Buổi trong ngày (dawn / day / dusk / night) — do LoginScene báo lên, đổi tông thẻ đăng nhập
+const phase = ref('day')
+
+// Dòng chào gõ từng chữ như trang đăng nhập lacadev
+const descText = computed(() => show.value === 'login' ? t('loginTitle') : t('regTitle'))
+const typedDesc = ref('')
+const typedDone = ref(false)
+let typeTimer = null
+
+function typeDesc(text) {
+  clearTimeout(typeTimer)
+  typedDesc.value = ''
+  typedDone.value = false
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (reduceMotion) {
+    typedDesc.value = text
+    typedDone.value = true
+    return
+  }
+  let i = 0
+  const step = () => {
+    if (i < text.length) {
+      typedDesc.value += text.charAt(i++)
+      typeTimer = setTimeout(step, Math.random() * 60 + 30)
+    } else {
+      typedDone.value = true
+    }
+  }
+  typeTimer = setTimeout(step, 400)
+}
+
+watch(descText, (text) => typeDesc(text), {immediate: true})
+onUnmounted(() => clearTimeout(typeTimer))
 
 const bindForm = reactive({
   email: '',
@@ -603,90 +636,192 @@ function submitRegister() {
 
 <style lang="scss" scoped>
 
+/* =============================================================================
+   Thẻ đăng nhập theo trang đăng nhập lacadev: kính sáng ban ngày / bình minh,
+   kính tối lúc hoàng hôn / đêm. Màu nhấn lấy từ cảnh: xanh rừng (ngày), vàng lửa trại (đêm).
+   Đổi màu chỉ ở các biến --lf-* và --ls-* trong #login-box.
+   ============================================================================= */
 .form-wrapper {
-  position: fixed;
-  right: 0;
-  height: 100%;
+  position: relative;
   z-index: 10;
+  min-height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  @media (max-width: 767px) {
-    width: 100%;
-  }
+  padding: 40px 16px;
 }
 
 .container {
-  background: v-bind(loginOpacity);
-  padding-left: 40px;
-  padding-right: 40px;
+  width: 400px;
+  max-width: 100%;
+  padding: 36px 32px 28px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  width: 450px;
-  height: 100%;
-  border-left: 1px solid var(--login-border);
-  box-shadow: var(--el-box-shadow-light);
-  @media (max-width: 1024px) {
-    padding: 20px 18px;
-    width: 384px;
-    margin-left: 18px;
-  }
-  @media (max-width: 767px) {
-    border: 1px solid var(--login-border);
-    padding: 20px 18px;
-    border-radius: 6px;
-    height: fit-content;
-    width: 100%;
-    margin-right: 18px;
-    margin-left: 18px;
-  }
+  background: var(--lf-card-bg);
+  border: 1px solid var(--lf-card-border);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  border-radius: 16px;
+  box-shadow: var(--ls-card-shadow);
+  color: var(--lf-text);
+  transition: background-color 0.6s ease, border-color 0.6s ease;
 
-  .btn {
-    height: 36px;
-    width: 100%;
-    border-radius: 6px;
-  }
-
-  .form-desc {
-    margin-top: 5px;
-    margin-bottom: 18px;
-    color: var(--form-desc-color);
+  @media (max-width: 480px) {
+    padding: 28px 20px 22px;
   }
 
   .form-title {
-    font-weight: bold;
-    font-size: 22px !important;
+    text-align: center;
+    font-weight: 700;
+    font-size: 24px !important;
+    letter-spacing: -0.01em;
+    color: var(--lf-text);
+  }
+
+  .form-desc {
+    min-height: 48px;
+    margin: 6px 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 500;
+    color: var(--lf-muted);
+
+    &::after {
+      content: "|";
+      margin-left: 5px;
+      color: var(--lf-accent);
+      animation: lfBlink 0.8s infinite;
+    }
+
+    &.typed-done::after {
+      display: none;
+    }
+  }
+
+  .lf-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--lf-text);
+  }
+
+  .btn {
+    height: 48px;
+    width: 100%;
+    border-radius: 10px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .btn.el-button--primary {
+    --el-button-bg-color: var(--lf-accent);
+    --el-button-border-color: var(--lf-accent);
+    --el-button-text-color: var(--lf-accent-fg);
+    --el-button-hover-bg-color: var(--lf-accent-hover);
+    --el-button-hover-border-color: var(--lf-accent-hover);
+    --el-button-hover-text-color: var(--lf-accent-fg);
+    --el-button-active-bg-color: var(--lf-accent-hover);
+    --el-button-active-border-color: var(--lf-accent-hover);
+    --el-button-active-text-color: var(--lf-accent-fg);
+    margin-top: 4px;
   }
 
   .switch {
     margin-top: 20px;
     text-align: center;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--lf-muted);
 
     span {
-      color: var(--login-switch-color);
+      margin-left: 4px;
+      color: var(--lf-text);
+      font-weight: 700;
       cursor: pointer;
+
+      &:hover {
+        color: var(--lf-accent);
+        text-decoration: underline;
+      }
+    }
+  }
+
+  .el-input {
+    --el-input-text-color: var(--lf-input-text);
+    --el-input-bg-color: var(--lf-input-bg);
+    --el-input-border-color: var(--lf-input-border);
+    --el-input-hover-border-color: var(--lf-input-border-hover);
+    --el-input-focus-border-color: var(--lf-accent);
+    --el-input-placeholder-color: var(--lf-placeholder);
+    --el-input-icon-color: var(--lf-placeholder);
+    height: 48px;
+    width: 100%;
+    margin-bottom: 18px;
+    font-size: 16px;
+
+    :deep(.el-input__inner) {
+      height: 46px;
+      color: var(--lf-input-text);
+    }
+
+    :deep(.el-input__inner::placeholder) {
+      color: var(--lf-placeholder);
     }
   }
 
   :deep(.el-input__wrapper) {
-    border-radius: 6px;
-    background: var(--el-bg-color);
+    padding: 0 16px;
+    border-radius: 10px;
+    background: var(--lf-input-bg);
+    box-shadow: 0 0 0 1px var(--lf-input-border) inset;
+    transition: box-shadow 0.2s ease;
+
+    &:hover {
+      box-shadow: 0 0 0 1px var(--lf-input-border-hover) inset;
+    }
+
+    &.is-focus {
+      box-shadow: 0 0 0 1px var(--lf-accent) inset, 0 0 0 3px var(--lf-ring);
+    }
   }
 
   .email-input :deep(.el-input__wrapper) {
-    border-radius: 6px 0 0 6px;
-    background: var(--el-bg-color);
+    border-radius: 10px 0 0 10px;
   }
 
-  .el-input {
-    height: 38px;
-    width: 100%;
-    margin-bottom: 18px;
+  :deep(.el-input-group__append) {
+    padding: 0 6px 0 10px !important;
+    color: var(--lf-input-text) !important;
+    background: var(--lf-input-bg);
+    box-shadow: 0 1px 0 0 var(--lf-input-border) inset, 0 -1px 0 0 var(--lf-input-border) inset, -1px 0 0 0 var(--lf-input-border) inset;
+    border-radius: 0 10px 10px 0;
+  }
+}
 
-    :deep(.el-input__inner) {
-      height: 36px;
-    }
+/* Admin đặt ảnh nền riêng: giữ ảnh, thẻ theo độ mờ trong Cài đặt hệ thống */
+.has-custom-bg .container {
+  background: v-bind(loginOpacity);
+}
+
+.custom-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+}
+
+@keyframes lfBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .container .form-desc::after {
+    animation: none;
   }
 }
 
@@ -736,7 +871,7 @@ function submitRegister() {
   padding-left: 8px !important;
   padding-right: 4px !important;
   background: var(--el-bg-color);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 4px 4px 0;
 }
 
 :deep(.el-button+.el-button) {
@@ -766,88 +901,143 @@ function submitRegister() {
 
 
 #login-box {
-  background: linear-gradient(to bottom, #2980b9, #6dd5fa, #fff);
-  font: 100% Arial, sans-serif;
+  /* Cảnh thiên nhiên — màu theo buổi (ls-phase-*), tông ban ngày làm mặc định */
+  --ls-sky-top: #4a9be0;
+  --ls-sky-mid: #8cc8f0;
+  --ls-sky-bottom: #e2f2fb;
+  --ls-far: #b4cfe0;
+  --ls-near: #3d6f4e;
+  --ls-forest: #2a5239;
+  --ls-mist: #eef7fc;
+  --ls-cloud: #fff;
+  --ls-cloud-alpha: 0.95;
+  --ls-stars: 0;
+  --ls-card-shadow: 0 24px 48px -16px rgba(15, 60, 110, 0.35);
+  --ls-tent: #e8743b;
+  --ls-tent-shade: #c2552a;
+  --ls-tent-door: #6b2d14;
+  --ls-log: #5b3a22;
+  --ls-stone: #8a8f99;
+  --ls-smoke: #c9d2dc;
+  --ls-fire-glow: 0.2;
+
+  /* Thẻ đăng nhập — kính sáng */
+  --lf-card-bg: rgba(255, 255, 255, 0.88);
+  --lf-card-border: rgba(255, 255, 255, 0.6);
+  --lf-text: #1e293b;
+  --lf-muted: #475569;
+  --lf-input-bg: #fff;
+  --lf-input-border: #e2e8f0;
+  --lf-input-border-hover: #cbd5e1;
+  --lf-input-text: #1e293b;
+  --lf-placeholder: #64748b;
+  --lf-accent: #2f6b4a;
+  --lf-accent-hover: #255a3c;
+  --lf-accent-fg: #fff;
+  --lf-ring: rgba(47, 107, 74, 0.2);
+
+  position: relative;
+  font-family: var(--laca-font);
   height: 100%;
   margin: 0;
   padding: 0;
   overflow-x: hidden;
-  display: grid;
-  grid-template-columns: 1fr;
-}
+  overflow-y: auto;
+  background: var(--ls-sky-bottom);
 
-
-#background-wrap {
-  height: 100%;
-  z-index: 0;
-}
-
-@keyframes animateCloud {
-  0% {
-    margin-left: -500px;
+  &.ls-phase-dawn {
+    --ls-sky-top: #6577c9;
+    --ls-sky-mid: #f0a08c;
+    --ls-sky-bottom: #fcdcbc;
+    --ls-far: #c7a6b8;
+    --ls-near: #3f4f63;
+    --ls-forest: #2c3a4e;
+    --ls-mist: #fbe2d0;
+    --ls-cloud: #fde6d8;
+    --ls-cloud-alpha: 0.9;
+    --ls-stars: 0.3;
+    --ls-tent: #b95e38;
+    --ls-tent-shade: #8e4225;
+    --ls-tent-door: #3f1a0c;
+    --ls-smoke: #b9a9b4;
+    --ls-fire-glow: 0.35;
   }
 
-  100% {
-    margin-left: 100%;
+  &.ls-phase-dusk {
+    --ls-sky-top: #3a4a86;
+    --ls-sky-mid: #e07d62;
+    --ls-sky-bottom: #f6c088;
+    --ls-far: #a07e98;
+    --ls-near: #2a3850;
+    --ls-forest: #1d283c;
+    --ls-mist: #f2c3a0;
+    --ls-cloud: #f4c6b2;
+    --ls-cloud-alpha: 0.85;
+    --ls-stars: 0.35;
+    --ls-tent: #a8502f;
+    --ls-tent-shade: #7a3720;
+    --ls-tent-door: #ffb45e;
+    --ls-log: #46301d;
+    --ls-stone: #5d6273;
+    --ls-smoke: #9c8f9c;
+    --ls-fire-glow: 0.45;
+    --ls-card-shadow: 0 25px 60px -12px rgba(20, 15, 40, 0.5);
   }
-}
 
-.x1 {
-  animation: animateCloud 30s linear infinite;
-  transform: scale(0.65);
-}
+  &.ls-phase-night {
+    --ls-sky-top: #070d24;
+    --ls-sky-mid: #15224a;
+    --ls-sky-bottom: #2a4478;
+    --ls-far: #33497a;
+    --ls-near: #0c1630;
+    --ls-forest: #070e22;
+    --ls-mist: #3b5689;
+    --ls-cloud: #5a6f9e;
+    --ls-cloud-alpha: 0.45;
+    --ls-stars: 1;
+    --ls-tent: #7c3f29;
+    --ls-tent-shade: #4f2617;
+    --ls-tent-door: #ffb45e;
+    --ls-log: #36241a;
+    --ls-stone: #3d4558;
+    --ls-smoke: #6f7f9e;
+    --ls-fire-glow: 0.6;
+    --ls-card-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.6);
+  }
 
-.x2 {
-  animation: animateCloud 15s linear infinite;
-  transform: scale(0.3);
-}
+  /* Hoàng hôn / đêm: kính tối, nhấn vàng lửa trại */
+  &.ls-phase-dusk,
+  &.ls-phase-night {
+    --lf-card-bg: rgba(12, 20, 44, 0.82);
+    --lf-card-border: rgba(255, 255, 255, 0.08);
+    --lf-text: #e2e8f0;
+    --lf-muted: #a9b6cc;
+    --lf-input-bg: rgba(255, 255, 255, 0.06);
+    --lf-input-border: rgba(255, 255, 255, 0.14);
+    --lf-input-border-hover: rgba(255, 255, 255, 0.24);
+    --lf-input-text: #f1f5f9;
+    --lf-placeholder: #a3b1c6;
+    --lf-accent: #f59e0b;
+    --lf-accent-hover: #fbbf24;
+    --lf-accent-fg: #1c1917;
+    --lf-ring: rgba(245, 158, 11, 0.25);
+  }
 
-.x3 {
-  animation: animateCloud 25s linear infinite;
-  transform: scale(0.5);
-}
-
-.x4 {
-  animation: animateCloud 13s linear infinite;
-  transform: scale(0.4);
-}
-
-.x5 {
-  animation: animateCloud 20s linear infinite;
-  transform: scale(0.55);
-}
-
-.cloud {
-  background: linear-gradient(to bottom, #fff 5%, #f1f1f1 100%);
-  border-radius: 100px;
-  box-shadow: 0 8px 5px rgba(0, 0, 0, 0.1);
-  height: 120px;
-  width: 350px;
-  position: relative;
-}
-
-.cloud:after,
-.cloud:before {
-  content: "";
-  position: absolute;
-  background: #fff;
-  z-index: -1;
-}
-
-.cloud:after {
-  border-radius: 100px;
-  height: 100px;
-  left: 50px;
-  top: -50px;
-  width: 100px;
-}
-
-.cloud:before {
-  border-radius: 200px;
-  height: 180px;
-  width: 180px;
-  right: 50px;
-  top: -90px;
+  /* Ảnh nền riêng của admin: thẻ theo màu giao diện app */
+  &.has-custom-bg {
+    --lf-text: var(--el-text-color-primary);
+    --lf-muted: var(--el-text-color-secondary);
+    --lf-card-border: var(--el-border-color-light);
+    --lf-input-bg: var(--el-bg-color);
+    --lf-input-border: var(--el-border-color);
+    --lf-input-border-hover: var(--el-border-color-hover);
+    --lf-input-text: var(--el-text-color-primary);
+    --lf-placeholder: var(--el-text-color-placeholder);
+    --lf-accent: var(--el-color-primary);
+    --lf-accent-hover: var(--el-color-primary-light-3);
+    --lf-accent-fg: var(--el-bg-color);
+    --lf-ring: var(--el-color-primary-light-8);
+  }
 }
 
 </style>
