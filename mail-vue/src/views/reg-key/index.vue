@@ -537,7 +537,7 @@ function openAdd() {
   gap: 18px;
   flex-wrap: wrap;
   align-items: center;
-  box-shadow: inset 0 -1px 0 0 rgba(100, 121, 143, 0.12);
+  box-shadow: var(--header-actions-border);
   font-size: 18px;
   @media (max-width: 767px) {
     gap: 15px;

@@ -44,7 +44,7 @@
                  v-if="!item.expand"
                  :key="item.emailId"
                  @contextmenu="handleContextmenu($event, item)"
-                 :style="item.rightChecked ? 'background: #FDF6EC' : ''"
+                 :style="item.rightChecked ? 'background: var(--el-fill-color-light)' : ''"
             >
               <el-checkbox :class=" props.type === 'all-email' ? 'all-email-checkbox' : 'checkbox'"
                            v-model="item.checked" @click.stop></el-checkbox>
@@ -876,14 +876,14 @@ function handleList(list) {
     email.formatCreateTime = fromNow(email.createTime);
     email.test = t('received')
     const statusIconMap = {
-      0: { icon: 'ic:round-mark-email-read', color: '#51C76B', content: t('received') },
-      1: { icon: 'bi:send-arrow-up-fill',  color: '#51C76B', content: t('sent') },
-      2: { icon: 'bi:send-check-fill',     color: '#51C76B', content: t('delivered') },
-      3: { icon: 'bi:send-x-fill',         color: '#F56C6C', content: t('bounced') },
-      8: { icon: 'bi:send-x-fill',         color: '#F56C6C', content: t('bounced') },
-      4: { icon: 'bi:send-exclamation-fill', color: '#FBBD08', content: t('complained') },
-      5: { icon: 'bi:send-arrow-up-fill',  color: '#FBBD08', content: t('delayed') },
-      7: { icon: 'ic:round-mark-email-read', color: '#FBBD08', content: t('noRecipient') },
+      0: { icon: 'ic:round-mark-email-read', color: 'var(--el-color-success)', content: t('received') },
+      1: { icon: 'bi:send-arrow-up-fill',  color: 'var(--el-color-success)', content: t('sent') },
+      2: { icon: 'bi:send-check-fill',     color: 'var(--el-color-success)', content: t('delivered') },
+      3: { icon: 'bi:send-x-fill',         color: 'var(--el-color-danger)', content: t('bounced') },
+      8: { icon: 'bi:send-x-fill',         color: 'var(--el-color-danger)', content: t('bounced') },
+      4: { icon: 'bi:send-exclamation-fill', color: 'var(--el-color-warning)', content: t('complained') },
+      5: { icon: 'bi:send-arrow-up-fill',  color: 'var(--el-color-warning)', content: t('delayed') },
+      7: { icon: 'ic:round-mark-email-read', color: 'var(--el-color-warning)', content: t('noRecipient') },
     };
 
     if (email.isDel) {

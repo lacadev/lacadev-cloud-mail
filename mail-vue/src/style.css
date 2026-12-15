@@ -27,7 +27,7 @@ html, body {
 }
 
 body {
-    font-family: -apple-system, Inter, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-family: var(--laca-font), "Apple Color Emoji", "Segoe UI Emoji";
     line-height: 1.5;
     color: var(--el-text-color-primary);
     font-size: 14px;
@@ -105,35 +105,143 @@ button, input, select, textarea {
     max-height: 220px !important;
 }
 
+/* =============================================================================
+   TOKEN GIAO DIỆN — theo admin lacadev (lacadev-client/resources/styles/admin/_tokens.scss)
+   Đơn sắc zinc, menu tối, viền 1px, bo 4–6px, không gradient.
+   Đổi màu nhấn: sửa --laca-accent / --laca-accent-hover (light) và khối :root.dark (dark).
+   Selector :root:not(.dark) / :root.dark để thắng biến mặc định của Element Plus
+   (html.dark trong element-plus/theme-chalk/dark/css-vars.css được nạp sau file này).
+   ============================================================================= */
 :root {
-    --el-color-primary: #1890ff;
-    --el-color-primary-dark-2: #1064c0;
-    --el-color-primary-light-3: #4dabff;
-    --el-color-primary-light-5: #69c0ff;
-    --el-color-primary-light-7: #91d5ff;
-    --el-color-primary-light-9: #e6f7ff;
+    --laca-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --laca-accent: #18181b;
+    --laca-accent-hover: #3f3f46;
+    --laca-bg: #ffffff;
+    --laca-bg-subtle: #fafafa;
+    --laca-bg-muted: #f4f4f5;
+    --laca-bg-emphasized: #e4e4e7;
+    --laca-fg: #18181b;
+    --laca-fg-muted: #52525b;
+    --laca-fg-subtle: #71717a;
+    --laca-border: #e4e4e7;
+    --laca-border-emphasized: #d4d4d8;
+    --laca-chrome-bg: #18181b;
+    --laca-chrome-fg: rgba(255, 255, 255, 0.7);
+    --laca-chrome-fg-active: #ffffff;
+    --laca-chrome-hover: rgba(255, 255, 255, 0.07);
+    --laca-chrome-label: rgba(255, 255, 255, 0.45);
+    --laca-chrome-divider: rgba(255, 255, 255, 0.08);
+}
 
-    --extra-light-fill: #FAFCFF;
-    --light-ill: #F5F7FA;
-    --light-border: #E4E7ED;
+:root:not(.dark) {
+    --el-font-family: var(--laca-font);
+
+    --el-color-primary: #18181b;
+    --el-color-primary-light-3: #3f3f46;
+    --el-color-primary-light-5: #71717a;
+    --el-color-primary-light-7: #d4d4d8;
+    --el-color-primary-light-8: #e4e4e7;
+    --el-color-primary-light-9: #f4f4f5;
+    --el-color-primary-dark-2: #09090b;
+
+    --el-color-success: #15803d;
+    --el-color-success-light-3: #5ba677;
+    --el-color-success-light-5: #8ac09e;
+    --el-color-success-light-7: #bbf7d0;
+    --el-color-success-light-8: #dcfce7;
+    --el-color-success-light-9: #f0fdf4;
+    --el-color-success-dark-2: #116631;
+
+    --el-color-warning: #b45309;
+    --el-color-warning-light-3: #cb8753;
+    --el-color-warning-light-5: #daa984;
+    --el-color-warning-light-7: #fde68a;
+    --el-color-warning-light-8: #fef3c7;
+    --el-color-warning-light-9: #fffbeb;
+    --el-color-warning-dark-2: #904207;
+
+    --el-color-danger: #b91c1c;
+    --el-color-danger-light-3: #ce6060;
+    --el-color-danger-light-5: #dc8e8e;
+    --el-color-danger-light-7: #fecaca;
+    --el-color-danger-light-8: #fee2e2;
+    --el-color-danger-light-9: #fef2f2;
+    --el-color-danger-dark-2: #941616;
+
+    --el-color-error: #b91c1c;
+    --el-color-error-light-3: #ce6060;
+    --el-color-error-light-5: #dc8e8e;
+    --el-color-error-light-7: #fecaca;
+    --el-color-error-light-8: #fee2e2;
+    --el-color-error-light-9: #fef2f2;
+    --el-color-error-dark-2: #941616;
+
+    --el-color-info: #71717a;
+    --el-color-info-light-3: #9c9ca2;
+    --el-color-info-light-5: #b8b8bd;
+    --el-color-info-light-7: #d4d4d8;
+    --el-color-info-light-8: #e4e4e7;
+    --el-color-info-light-9: #f4f4f5;
+    --el-color-info-dark-2: #5a5a62;
+
+    --el-bg-color: #ffffff;
+    --el-bg-color-page: #f4f4f5;
+    --el-bg-color-overlay: #ffffff;
+
+    --el-text-color-primary: #18181b;
+    --el-text-color-regular: #18181b;
+    --el-text-color-secondary: #71717a;
+    --el-text-color-placeholder: #a1a1aa;
+    --el-text-color-disabled: #a1a1aa;
+
+    /* Viền ô nhập / nút viền đậm hơn viền thẻ, bảng, vạch chia */
+    --el-border-color: #d4d4d8;
+    --el-border-color-hover: #a1a1aa;
+    --el-border-color-light: #e4e4e7;
+    --el-border-color-lighter: #e4e4e7;
+    --el-border-color-extra-light: #f4f4f5;
+    --el-border-color-dark: #d4d4d8;
+    --el-border-color-darker: #a1a1aa;
+
+    --el-fill-color: #f4f4f5;
+    --el-fill-color-light: #f4f4f5;
+    --el-fill-color-lighter: #fafafa;
+    --el-fill-color-extra-light: #fafafa;
+    --el-fill-color-dark: #e4e4e7;
+    --el-fill-color-darker: #d4d4d8;
+    --el-fill-color-blank: #ffffff;
+
+    --el-box-shadow-light: 0 1px 3px rgba(24, 24, 27, 0.06), 0 4px 12px rgba(24, 24, 27, 0.08);
+    --el-mask-color: rgba(255, 255, 255, 0.85);
+}
+
+html:root {
+    --el-border-radius-base: 4px;
+    --el-border-radius-small: 4px;
+    --el-component-size: 36px;
+    --el-component-size-small: 28px;
+    --el-component-size-large: 40px;
+
+    --extra-light-fill: #fafafa;
+    --light-ill: #f4f4f5;
+    --light-border: #e4e4e7;
     --header-actions-border: inset 0 -1px 0 0 var(--el-border-color-lighter);
-    --aside-backgound: #001529;
+    --aside-backgound: var(--laca-chrome-bg);
     --loadding-background: rgba(255, 255, 255, 0.8);
-    --dark-border: #CDD0D6;
-    --base-fill: #F0F2F5;
-    --regular-text-color: #585d69;
-    --light-border-color: #e7e9ec;
-    --aside-right-border: 3px 0 5px rgba(0, 21, 41, .35);
-    --choose-account-background: var(--el-color-primary-light-8);
-    --el-text-color-regular: var(--el-text-color-primary);
-    --email-scroll-content-color: rgba(25, 41, 59, 0.4);
-    --email-hover-background: #F2F6FC;
-    --login-border: none;
+    --dark-border: #d4d4d8;
+    --base-fill: #f4f4f5;
+    --regular-text-color: #52525b;
+    --light-border-color: #e4e4e7;
+    --aside-right-border: none;
+    --choose-account-background: #f4f4f5;
+    --email-scroll-content-color: #71717a;
+    --email-hover-background: #fafafa;
+    --login-border: #e4e4e7;
     --form-desc-color: #71717a;
-    --login-switch-color: #006be6;
-    --scrollbar-track-color: #A8ABB2;
-    --base-border-color: #DCDFE6;
-    --secondary-text-color: #909399;
+    --login-switch-color: #18181b;
+    --scrollbar-track-color: #a1a1aa;
+    --base-border-color: #d4d4d8;
+    --secondary-text-color: #71717a;
     --message-block-color: rgba(0, 0, 0, 0);
     --loading-hide-transition: all 200ms;
     --vt-x: 50%;
@@ -142,29 +250,188 @@ button, input, select, textarea {
     --vt-easing: ease-out;
 }
 
-.dark {
-    --extra-light-fill: #191919;
-    --light-ill: #262727;
-    --light-border: #414243;
-    --aside-backgound: #141414;
+/* Dark mode — gam zinc tối, cùng vai màu với bản sáng */
+:root.dark {
+    --laca-accent: #e4e4e7;
+    --laca-accent-hover: #d4d4d8;
+    --laca-bg: #18181b;
+    --laca-bg-subtle: #1c1c1f;
+    --laca-bg-muted: #27272a;
+    --laca-bg-emphasized: #3f3f46;
+    --laca-fg: #fafafa;
+    --laca-fg-muted: #a1a1aa;
+    --laca-fg-subtle: #a1a1aa;
+    --laca-border: #3f3f46;
+    --laca-border-emphasized: #52525b;
+    --laca-chrome-bg: #09090b;
+
+    --el-font-family: var(--laca-font);
+
+    --el-color-primary: #e4e4e7;
+    --el-color-primary-light-3: #d4d4d8;
+    --el-color-primary-light-5: #a1a1aa;
+    --el-color-primary-light-7: #52525b;
+    --el-color-primary-light-8: #3f3f46;
+    --el-color-primary-light-9: #27272a;
+    --el-color-primary-dark-2: #fafafa;
+
+    --el-color-success: #22c55e;
+    --el-color-success-light-3: #1f914a;
+    --el-color-success-light-5: #1d6f3d;
+    --el-color-success-light-7: #1b4c2f;
+    --el-color-success-light-8: #1a3b28;
+    --el-color-success-light-9: #192922;
+    --el-color-success-dark-2: #4ed17e;
+
+    --el-color-warning: #f59e0b;
+    --el-color-warning-light-3: #b37610;
+    --el-color-warning-light-5: #875b13;
+    --el-color-warning-light-7: #5a4016;
+    --el-color-warning-light-8: #443318;
+    --el-color-warning-light-9: #2e2519;
+    --el-color-warning-dark-2: #f7b13c;
+
+    --el-color-danger: #ef4444;
+    --el-color-danger-light-3: #ae3738;
+    --el-color-danger-light-5: #842e30;
+    --el-color-danger-light-7: #592527;
+    --el-color-danger-light-8: #432123;
+    --el-color-danger-light-9: #2e1c1f;
+    --el-color-danger-dark-2: #f26969;
+
+    --el-color-error: #ef4444;
+    --el-color-error-light-3: #ae3738;
+    --el-color-error-light-5: #842e30;
+    --el-color-error-light-7: #592527;
+    --el-color-error-light-8: #432123;
+    --el-color-error-light-9: #2e1c1f;
+    --el-color-error-dark-2: #f26969;
+
+    --el-color-info: #a1a1aa;
+    --el-color-info-light-3: #78787f;
+    --el-color-info-light-5: #5d5d63;
+    --el-color-info-light-7: #414146;
+    --el-color-info-light-8: #333338;
+    --el-color-info-light-9: #262629;
+    --el-color-info-dark-2: #b4b4bb;
+
+    --el-bg-color: #18181b;
+    --el-bg-color-page: #09090b;
+    --el-bg-color-overlay: #1f1f23;
+
+    --el-text-color-primary: #fafafa;
+    --el-text-color-regular: #fafafa;
+    --el-text-color-secondary: #a1a1aa;
+    --el-text-color-placeholder: #71717a;
+    --el-text-color-disabled: #52525b;
+
+    --el-border-color: #52525b;
+    --el-border-color-hover: #71717a;
+    --el-border-color-light: #3f3f46;
+    --el-border-color-lighter: #2f2f35;
+    --el-border-color-extra-light: #27272a;
+    --el-border-color-dark: #52525b;
+    --el-border-color-darker: #71717a;
+
+    --el-fill-color: #27272a;
+    --el-fill-color-light: #27272a;
+    --el-fill-color-lighter: #1f1f23;
+    --el-fill-color-extra-light: #1c1c1f;
+    --el-fill-color-dark: #3f3f46;
+    --el-fill-color-darker: #52525b;
+    --el-fill-color-blank: #18181b;
+
+    --el-box-shadow-light: 0 1px 3px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.35);
+    --el-mask-color: rgba(9, 9, 11, 0.8);
+
+    --extra-light-fill: #1c1c1f;
+    --light-ill: #27272a;
+    --light-border: #3f3f46;
     --header-actions-border: inset 0 -1px 0 0 var(--el-border-color-lighter);
+    --aside-backgound: var(--laca-chrome-bg);
     --loadding-background: rgba(0, 0, 0, 0.3);
-    --dark-border: #636466;
-    --base-fill: #303030;
-    --regular-text-color: #bfbdbc;
-    --light-border-color: #414243;
-    --aside-right-border: 3px 0 5px #0A0A0A;
-    --choose-account-background: #39393A;
-    --email-scroll-content-color: rgba(255, 255, 255, 0.3);
-    --email-hover-background: #1D1E1F;
-    --login-border: none;
-    --form-desc-color: #8D9095;
-    --login-switch-color: rgb(102, 177, 255);
-    --scrollbar-track-color: #8D9095;
-    --base-border-color: #4C4D4F;
-    --secondary-text-color: #A3A6AD;
+    --dark-border: #52525b;
+    --base-fill: #27272a;
+    --regular-text-color: #a1a1aa;
+    --light-border-color: #3f3f46;
+    --aside-right-border: none;
+    --choose-account-background: #27272a;
+    --email-scroll-content-color: #a1a1aa;
+    --email-hover-background: #1f1f23;
+    --login-border: #3f3f46;
+    --form-desc-color: #a1a1aa;
+    --login-switch-color: #fafafa;
+    --scrollbar-track-color: #52525b;
+    --base-border-color: #52525b;
+    --secondary-text-color: #a1a1aa;
     --message-block-color: rgba(30, 30, 30, 0.2);
-    --el-border-color: #414243 !important;
+}
+
+/* Dark: màu nhấn là xám sáng nên chữ / dấu tick trên nền nhấn phải tối */
+.dark .el-button--primary {
+    --el-button-text-color: #18181b;
+    --el-button-hover-text-color: #18181b;
+    --el-button-active-text-color: #18181b;
+    --el-button-disabled-text-color: #52525b;
+}
+.dark .el-button--primary.is-plain,
+.dark .el-button--primary.is-text,
+.dark .el-button--primary.is-link {
+    --el-button-text-color: var(--el-color-primary);
+}
+.dark .el-checkbox__input.is-checked .el-checkbox__inner::after,
+.dark .el-checkbox__input.is-indeterminate .el-checkbox__inner::before {
+    border-color: #18181b;
+    background-color: #18181b;
+}
+.dark .el-checkbox__input.is-checked .el-checkbox__inner::after {
+    background-color: transparent;
+}
+.dark .el-radio__input.is-checked .el-radio__inner::after {
+    background-color: #18181b;
+}
+.dark .el-radio-button__original-radio:checked + .el-radio-button__inner,
+.dark .el-radio-button.is-active .el-radio-button__inner {
+    color: #18181b;
+}
+.dark .el-switch {
+    --el-switch-on-color: #71717a;
+}
+.dark .el-pagination.is-background .el-pager li.is-active,
+.dark .el-date-table td.current:not(.disabled) .el-date-table-cell__text,
+.dark .el-date-table td.start-date .el-date-table-cell__text,
+.dark .el-date-table td.end-date .el-date-table-cell__text {
+    color: #18181b;
+}
+.dark .el-segmented {
+    --el-segmented-item-selected-color: #18181b;
+}
+
+/* Dáng chung: thẻ, dialog bo 6px; control bo 4px; thẻ phẳng không bóng */
+.el-card {
+    --el-card-border-radius: 6px;
+    --el-card-border-color: var(--el-border-color-light);
+}
+.el-card.is-always-shadow,
+.el-card.is-hover-shadow:hover {
+    box-shadow: none;
+}
+.el-dialog,
+.el-message-box,
+.el-drawer {
+    --el-dialog-border-radius: 6px;
+    border-radius: 6px;
+}
+.el-table thead th {
+    font-weight: 600 !important;
+    color: var(--el-text-color-secondary);
+}
+.el-button {
+    font-weight: 500;
+}
+:where(button, a, [role="button"], [tabindex]:not(input)):focus-visible {
+    outline: 2px solid var(--el-color-primary-light-5);
+    outline-offset: 2px;
 }
 
 .el-input {

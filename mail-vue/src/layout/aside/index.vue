@@ -5,7 +5,7 @@
         <Icon icon="mdi:email-outline" width="24" height="24" />
         <div>{{settingStore.settings.title}}</div>
       </div>
-      <el-menu :collapse="false" text-color="#fff" active-text-color="#fff" style="margin-top: 10px">
+      <el-menu :collapse="false" text-color="rgba(255, 255, 255, 0.7)" active-text-color="#ffffff" style="margin-top: 8px">
         <el-menu-item @click="router.push({name: 'email'})" index="email"
                       :class="route.meta.name === 'email' ? 'choose-item' : ''">
           <Icon icon="hugeicons:mailbox-01" width="20" height="20" />
@@ -83,26 +83,25 @@ const route = useRoute();
 <style lang="scss" scoped>
 
 .title {
-  margin: 15px 10px;
-  height: 45px;
-  border-radius: 6px;
+  margin: 0;
+  height: 56px;
   display: flex;
   position: relative;
-  font-size: 16px;
-  font-weight: bold;
+  font-size: 15px;
+  font-weight: 600;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  color: #ffffff;
-  background: linear-gradient(135deg, #1890ff, #3a80dd);
-  transition: all 0.3s ease;
-  max-width: 240px;
-  padding: 0 10px;
+  justify-content: flex-start;
+  gap: 10px;
+  color: var(--laca-chrome-fg-active);
+  background: transparent;
+  border-bottom: 1px solid var(--laca-chrome-divider);
+  max-width: 260px;
+  padding: 0 20px;
   > div {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    max-width: calc(240px - 20px - 30px);
+    max-width: calc(260px - 40px - 34px);
   }
 
   :deep(.el-icon) {
@@ -115,34 +114,42 @@ const route = useRoute();
     position: absolute;
     font-size: 12px;
     right: 8px;
-    color: #ffffff;
+    color: var(--laca-chrome-fg-active);
   }
 
 }
 
 
 .manage-title {
-  margin-top: 10px;
+  margin: 16px 0 4px;
   padding-left: 20px;
-  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--laca-chrome-label);
 }
 
 .el-menu-item {
-  margin: 5px 10px !important;
-  border-radius: 6px;
+  margin: 2px 10px !important;
+  border-radius: 4px;
   height: 36px;
   padding: 10px !important;
+  font-weight: 400;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
+/* Mục đang chọn: nền đậm hơn nền rê + chữ trắng đậm vừa */
 .choose-item {
-  font-weight: bold;
-  background: rgba(255, 255, 255, 0.08) !important;
-  backdrop-filter: blur(4px);
+  font-weight: 500;
+  color: var(--laca-chrome-fg-active) !important;
+  background: rgba(255, 255, 255, 0.1) !important;
 }
 
 @media (hover: hover) {
-  .el-menu-item:hover {
-    background: rgba(255, 255, 255, 0.08) !important;
+  .el-menu-item:not(.choose-item):hover {
+    color: var(--laca-chrome-fg-active) !important;
+    background: rgba(255, 255, 255, 0.05) !important;
   }
 }
 
@@ -170,10 +177,11 @@ const route = useRoute();
 
 :deep(.el-divider__text) {
   background: var(--aside-backgound);
-  color: #FFFFFF;
+  color: var(--laca-chrome-fg-active);
 }
 
 .scroll {
-
+  border-right: 1px solid var(--laca-chrome-divider);
 }
+
 </style>

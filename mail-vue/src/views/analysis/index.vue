@@ -185,16 +185,23 @@ const emailColumnData = {
   daysData: []
 }
 
+// Bảng màu biểu đồ theo token lacadev (zinc): một màu nhấn + các bậc xám
 const topic = computed(() => ({
-  color: uiStore.dark ? '#E5EAF3' : '#303133',
-  background: uiStore.dark ? '#141414' : '#FFFFFF',
-  borderColor: uiStore.dark ? '#141414' : '#FFFFFF',
-  scaleLineColor: uiStore.dark ? '#636466' : '#CDD0D6',
-  crossColor: uiStore.dark ? '#8D9095' : '#A8ABB2',
-  axisColor: uiStore.dark ? '#A3A6AD' : '#909399',
-  splitLineColor: uiStore.dark ? '#58585B' : '#D4D7DE',
-  gaugeSplitLine: uiStore.dark ? '#CFD3DC' : '#606266',
-  containerBackground: uiStore.dark ? '#6C6E72' : '#E6EBF8'
+  color: uiStore.dark ? '#fafafa' : '#18181b',
+  background: uiStore.dark ? '#18181b' : '#ffffff',
+  borderColor: uiStore.dark ? '#18181b' : '#ffffff',
+  scaleLineColor: uiStore.dark ? '#52525b' : '#d4d4d8',
+  crossColor: uiStore.dark ? '#71717a' : '#a1a1aa',
+  axisColor: uiStore.dark ? '#a1a1aa' : '#71717a',
+  splitLineColor: uiStore.dark ? '#3f3f46' : '#e4e4e7',
+  gaugeSplitLine: uiStore.dark ? '#d4d4d8' : '#52525b',
+  containerBackground: uiStore.dark ? '#27272a' : '#f4f4f5',
+  accent: uiStore.dark ? '#e4e4e7' : '#18181b',
+  accentArea: uiStore.dark ? 'rgba(228, 228, 231, 0.08)' : 'rgba(24, 24, 27, 0.06)',
+  secondary: uiStore.dark ? '#71717a' : '#a1a1aa',
+  categorical: uiStore.dark
+      ? ['#e4e4e7', '#71717a', '#a1a1aa', '#3f3f46', '#d4d4d8', '#52525b']
+      : ['#18181b', '#71717a', '#a1a1aa', '#d4d4d8', '#3f3f46', '#e4e4e7']
 }))
 let daySendTotal = 0
 let leaveWidth = 0
@@ -363,7 +370,7 @@ function createSenderPie() {
           show: false,
           position: 'outside', // 标签显示在外部
           formatter: '{d}%',  // 显示名称和占比
-          color: '#333',
+          color: topic.value.color,
           fontSize: 14  // 设置字体大小
         },
         emphasis: {
@@ -376,7 +383,7 @@ function createSenderPie() {
         labelLine: {
           show: true
         },
-        color: ['#3CB2FF', '#13DEB9', '#FBBF24', '#FF7F50', '#BAE6FD', '#C084FC'] // 添加符合主题的配色
+        color: topic.value.categorical
       }
     ]
   }
@@ -503,22 +510,13 @@ function createIncreaseLine() {
         smooth: 0.1,
         symbol: 'none',
         lineStyle: {
-          color: '#1D84FF',
-          width: 2.5
+          color: topic.value.accent,
+          width: 2
         },
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            {
-              offset: 0,
-              color: 'rgba(29, 132, 255, 0.3)'
-            },
-            {
-              offset: 1,
-              color: 'rgba(29, 132, 255, 0.03)'
-            }
-          ])
+          color: topic.value.accentArea
         },
-        color: ['#1D84FF'],
+        color: [topic.value.accent],
       }
     ]
   };
@@ -626,7 +624,7 @@ function createEmailColumnChart() {
         },
         data: emailColumnData.receiveData,
         itemStyle: {
-          color: '#3CB2FF',
+          color: topic.value.accent,
         }
       },
       {
@@ -641,7 +639,7 @@ function createEmailColumnChart() {
         },
         data: emailColumnData.sendData,
         itemStyle: {
-          color: '#13deb9',
+          color: topic.value.secondary,
         }
       }
     ]
@@ -671,13 +669,13 @@ function createSendGauge() {
         show: true,
         roundCap: true,
         itemStyle: {
-          color: '#3CB2FF'
+          color: topic.value.accent
         }
       },
       // 指针颜色（新增）
       pointer: {
         itemStyle: {
-          color: '#3CB2FF'
+          color: topic.value.accent
         }
       },
       axisLabel: {
@@ -716,7 +714,7 @@ function createSendGauge() {
         }
       }]
     }],
-    color: ['#3CB2FF']
+    color: [topic.value.accent]
   };
   sendGauge.setOption(option);
 }
