@@ -1017,15 +1017,12 @@ const accountShow = computed(() => {
 function htmlToText(email) {
   if (email.content) {
 
-    const tempDiv = document.createElement('div');
+    // Parse in an inert document: untrusted email HTML must not load resources or run handlers
+    const doc = new DOMParser().parseFromString(String(email.content), 'text/html');
 
-    tempDiv.innerHTML = email.content.replace(
-        /<(img|iframe|object|embed|video|audio|source|link)[^>]*>/gi, ''
-    );
-
-    const scriptsAndStyles = tempDiv.querySelectorAll('script, style, title');
+    const scriptsAndStyles = doc.querySelectorAll('script, style, title');
     scriptsAndStyles.forEach(el => el.remove());
-    let text = tempDiv.textContent || tempDiv.innerText || '';
+    let text = doc.body?.textContent || '';
     text = text.replace(/\s+/g, ' ').trim();
     return cleanSpace(text)
   }

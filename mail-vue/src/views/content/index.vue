@@ -336,9 +336,10 @@ function getSnippet(msg) {
     return String(msg.text).replace(/\s+/g, ' ').trim();
   }
   if (msg.content) {
-    const tmp = document.createElement('div');
-    tmp.innerHTML = msg.content;
-    return (tmp.textContent || tmp.innerText || '').replace(/\s+/g, ' ').trim();
+    // Parse in an inert document: untrusted email HTML must not load resources or run handlers
+    const doc = new DOMParser().parseFromString(String(msg.content), 'text/html');
+    doc.querySelectorAll('script, style, title').forEach(el => el.remove());
+    return (doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
   }
   return '';
 }
