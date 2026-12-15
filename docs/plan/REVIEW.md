@@ -141,3 +141,36 @@ Reviewer đã chạy lại: `npx vitest run` 32/32 pass, `vite build --mode rele
 - `markSpam` với `blockSender` khi tất cả thư được chọn đều là thư gửi sẽ chặn chính địa chỉ của user. Nút Spam hiện chỉ có ở inbox nên khó gặp, nhưng nên bỏ phần `sourceRows = ownedRows` dự phòng.
 
 Phase 3 hoàn tất. **Chờ chủ dự án duyệt commit rồi mới làm Phase 4.**
+
+## PHASE 4 CHANGES REQUESTED
+Thời gian: 2026-12-15 15:50
+Reviewer đã chạy lại: `npx vitest run` 37/37 pass, `vite build --mode release` thành công. Chạy app thật trên worker dev riêng (`--test-scheduled`), gọi cron `*/5` bằng `/__scheduled`, gửi thư ngoài vào bằng `/cdn-cgi/handler/email`.
+
+**Đạt:**
+- Hẹn giờ gửi: thư hẹn vào mục Đã hẹn giờ, không hiện ở Đã gửi. Đến giờ, cron gửi đúng một lần, người nhận nội bộ nhận được, thư chuyển sang Đã gửi. User khác huỷ hẹn của người khác nhận `cancelled: 0`.
+- Tự trả lời nội bộ: bob gửi cho alice thì nhận đúng một thư tự trả lời; gửi lần hai không nhận thêm (chống trùng 4 ngày chạy đúng). Thư tự trả lời có header `Auto-Submitted: auto-replied`.
+- Giao diện Cài đặt (chữ ký, tự trả lời), menu Hẹn giờ gửi cạnh nút Gửi, trang Đã hẹn giờ: không cuộn ngang ở 1280px vi và 375px en, không lỗi console.
+
+### Phải sửa
+**R1. Tự trả lời bỏ qua toàn bộ kiểm tra quyền gửi, kể cả khi admin tắt gửi thư.**
+`send()` với `isAutoReply` bỏ qua `send === CLOSE`, bỏ qua `sendType === 'ban'` và `sendType === 'internal'`. Plan chỉ yêu cầu **không trừ hạn mức**, không yêu cầu bỏ qua lệnh cấm.
+Đã tái hiện: bật tự trả lời cho carol, admin đặt `send = 1` (tắt gửi). Gửi thư thường thì nhận 403 `Email sending feature is disabled`. Gửi một thư từ ngoài vào carol thì luồng tự trả lời vẫn chạy tiếp, chỉ dừng ở `Email sending service is not configured` vì máy test không có Resend. Trên production có Resend thì thư sẽ đi ra ngoài.
+Hậu quả: user bị cấm gửi, hoặc chỉ được gửi nội bộ, vẫn gửi được thư ra ngoài tới bất kỳ ai gửi thư cho mình (kẻ gửi có thể giả địa chỉ `From`, gây backscatter và làm xấu uy tín tên miền).
+Cách sửa: tự trả lời chỉ bỏ qua `rateLimit.assertSendAllowed` và phần kiểm tra/tăng `sendCount`. Vẫn phải tôn trọng `send === CLOSE`, `sendType === 'ban'`, `sendType === 'internal'` (chỉ trả lời nếu người gửi là địa chỉ nội bộ) và quyền `email:send` của role. Không đủ điều kiện thì bỏ qua im lặng (không ném lỗi ra luồng nhận thư). Thêm test cho ba trường hợp trên.
+
+### Không bắt buộc
+- N1. Trang Đã hẹn giờ ở 375px: tiêu đề bị cắt cụt ("Scheduled report for next we") thay vì có dấu "…". Thời gian bên phải hiện thời điểm tạo ("Just now"), dễ nhầm với giờ gửi; nên bỏ hoặc thay bằng giờ gửi.
+
+### Cần chủ dự án duyệt (không phải lỗi)
+- `wrangler.toml` thêm cron `*/5 * * * *`, tổng 3 cron cho worker này. Gói Free giới hạn 5 cron trên toàn tài khoản.
+
+Khi sửa xong, ghi `## PHASE 4 READY FOR REVIEW (round 2)` vào STATUS.md.
+
+## PHASE 4 APPROVED
+Thời gian: 2026-12-15 16:00 (round 2)
+Reviewer đã chạy lại: `npx vitest run` 38/38 pass, `vite build --mode release` thành công. Chạy app thật trên worker dev riêng.
+
+- R1 đạt: admin tắt gửi thư, gửi một thư từ ngoài vào user đang bật tự trả lời thì không còn lần thử gửi tự trả lời nào (log không có dòng gửi). Khi bật gửi lại, tự trả lời nội bộ vẫn chạy: hai thư liên tiếp chỉ nhận đúng một thư tự trả lời.
+- N1 đạt: trang Đã hẹn giờ ở 375px hiện giờ gửi ("Wed, Dec 16, 3:32 PM") thay cho giờ tạo, tiêu đề nằm gọn một dòng.
+
+Phase 4 hoàn tất. **Chờ chủ dự án duyệt commit (kèm cron `*/5` trong `wrangler.toml`) rồi mới làm Phase 5.**

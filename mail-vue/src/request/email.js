@@ -78,6 +78,15 @@ export function emailThread(threadId) {
     return http.get('/email/thread/' + threadId);
 }
 
+export function emailScheduledList(emailId, size) {
+    return http.get('/email/scheduled', { params: { emailId, size } });
+}
+
+export function emailCancelScheduled(emailIds) {
+    const ids = Array.isArray(emailIds) ? emailIds.join(',') : emailIds;
+    return http.delete('/email/scheduled', { params: { emailIds: ids } });
+}
+
 export function emailSend(form, progress) {
     return http.post('/email/send', form, {
         onUploadProgress: (e) => {

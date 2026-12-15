@@ -12,6 +12,7 @@ import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import userBlockService from '../service/user-block-service';
+import autoReplyService from '../service/auto-reply-service';
 
 export async function email(message, env, ctx) {
 
@@ -167,6 +168,23 @@ export async function email(message, env, ctx) {
 
 		if (isSpam) {
 			return;
+		}
+
+		if (account && account.isDel === isDel.NORMAL && userRow && userRow.isDel === isDel.NORMAL) {
+			try {
+				await autoReplyService.maybeSendAutoReply(
+					{ env },
+					{
+						userRow,
+						accountRow: account,
+						incomingEmail: emailRow,
+						headers: email.headers,
+						isSpam
+					}
+				);
+			} catch (autoReplyErr) {
+				console.error('Auto-reply failed:', autoReplyErr);
+			}
 		}
 
 

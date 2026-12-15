@@ -33,6 +33,14 @@
         </el-tooltip>
       </template>
 
+      <template v-else-if="isScheduled">
+        <el-tooltip :content="$t('cancelSchedule')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('cancelSchedule')" @click="handleCancelScheduled">
+            <Icon icon="mdi:clock-remove-outline" width="19" height="19" />
+          </button>
+        </el-tooltip>
+      </template>
+
       <template v-else>
         <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="300">
           <button type="button" class="icon-btn" :aria-label="$t('delete')" @click="handleDelete">
@@ -177,6 +185,7 @@
                 <div>{{ formatDetailDate(email.createTime) }}</div>
               </div>
             </div>
+            <el-alert v-if="email.status === 9 && email.sendAt" :closable="false" :title="$t('scheduledFor', { time: formatDetailDate(email.sendAt) })" class="email-msg" type="info" show-icon />
             <el-alert v-if="email.status === 3" :closable="false" :title="toMessage(email.message)" class="email-msg" type="error" show-icon />
             <el-alert v-if="email.status === 4" :closable="false" :title="$t('complained')" class="email-msg" type="warning" show-icon />
             <el-alert v-if="email.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
@@ -230,7 +239,7 @@ import ShadowHtml from '@/components/shadow-html/index.vue'
 import {reactive, ref, watch, computed, onMounted, onUnmounted} from "vue";
 import {useRouter} from 'vue-router'
 import {ElMessage, ElMessageBox} from 'element-plus'
-import {emailDelete, emailRead, emailRestore, emailPermanentDelete, emailMarkSpam, emailMarkNotSpam, emailThread} from "@/request/email.js";
+import {emailDelete, emailRead, emailRestore, emailPermanentDelete, emailMarkSpam, emailMarkNotSpam, emailThread, emailCancelScheduled} from "@/request/email.js";
 import {Icon} from "@iconify/vue";
 import {useEmailStore} from "@/store/email.js";
 import {useAccountStore} from "@/store/account.js";
@@ -261,6 +270,7 @@ const expandedIds = reactive(new Set())
 
 const isTrash = computed(() => Boolean(emailStore.contentData.isTrash))
 const isSpam = computed(() => Boolean(emailStore.contentData.isSpam))
+const isScheduled = computed(() => Boolean(emailStore.contentData.isScheduled))
 const shouldExpandThread = computed(() => Boolean(emailStore.contentData.expandThread) || threadMessages.value.length > 1)
 const affectedThreadIds = computed(() => {
   if (threadMessages.value.length > 1) {
@@ -289,6 +299,7 @@ onMounted(async () => {
   const canLoadThread =
       !isTrash.value &&
       !isSpam.value &&
+      !isScheduled.value &&
       emailStore.contentData.delType === 'logic' &&
       (userStore.user.threadMode ?? 1) !== 0 &&
       (email.threadId || email.emailId);
@@ -510,6 +521,23 @@ function handleReportSpam() {
       router.back();
     }
   });
+}
+
+function handleCancelScheduled() {
+  ElMessageBox.confirm(t('cancelScheduleConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(async () => {
+    await emailCancelScheduled([email.emailId]);
+    ElMessage({
+      message: t('cancelScheduleSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+    emailStore.scheduledScroll?.deleteEmail?.([email.emailId]);
+    router.back();
+  }).catch(() => {});
 }
 
 const handleDelete = () => {

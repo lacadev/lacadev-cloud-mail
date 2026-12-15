@@ -78,6 +78,10 @@ const en = {
 	updateEmailStatusFail: 'Failed to update the email status record',
 	invalidAction: 'Invalid batch action',
 	invalidBlockPattern: 'Please enter a valid email address or domain',
+	signatureTooLong: 'Signature cannot exceed 4000 characters',
+	invalidDateRange: 'Invalid date range',
+	emptyAutoReplyBody: 'Auto-reply message cannot be empty',
+	invalidScheduleTime: 'Scheduled send time must be in the future',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send Email",

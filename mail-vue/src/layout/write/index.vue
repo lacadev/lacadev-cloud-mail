@@ -7,8 +7,25 @@
             <Icon icon="hugeicons:quill-write-01" width="28" height="28"/>
           </span>
           <span class="sender">{{ $t('sender') }}:</span>
-          <span class="sender-name">{{ form.name }}</span>
-          <span class="send-email"><{{ form.sendEmail }}></span>
+          <template v-if="availableAccounts.length > 1">
+            <el-select
+                v-model="form.accountId"
+                size="small"
+                class="sender-select"
+                @change="onSenderAccountChange"
+            >
+              <el-option
+                  v-for="acc in availableAccounts"
+                  :key="acc.accountId"
+                  :label="acc.name ? `${acc.name} <${acc.email}>` : acc.email"
+                  :value="acc.accountId"
+              />
+            </el-select>
+          </template>
+          <template v-else>
+            <span class="sender-name">{{ form.name }}</span>
+            <span class="send-email">&lt;{{ form.sendEmail }}&gt;</span>
+          </template>
         </div>
         <div @click="close" style="cursor: pointer;">
           <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
@@ -82,14 +99,51 @@
                     width="22" height="22"/>
             </div>
           </div>
-          <div>
-            <el-button type="primary" @click="sendEmail" v-if="form.sendType === 'reply'">{{ $t('reply') }}</el-button>
-            <el-button type="primary" @click="sendEmail" v-else-if="form.sendType === 'forward'">{{ $t('forward') }}</el-button>
-            <el-button type="primary" @click="sendEmail" v-else>{{ $t('send') }}</el-button>
+          <div class="send-actions">
+            <el-button-group class="send-btn-group">
+              <el-button type="primary" @click="sendEmail()" v-if="form.sendType === 'reply'">{{ $t('reply') }}</el-button>
+              <el-button type="primary" @click="sendEmail()" v-else-if="form.sendType === 'forward'">{{ $t('forward') }}</el-button>
+              <el-button type="primary" @click="sendEmail()" v-else>{{ $t('send') }}</el-button>
+              <el-dropdown trigger="click" @command="handleSendDropdown">
+                <el-button type="primary" class="schedule-trigger-btn" :aria-label="$t('scheduleSend')">
+                  <Icon icon="mdi:chevron-down" width="18" height="18" />
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="schedule">
+                      <div class="schedule-menu-item">
+                        <Icon icon="mdi:clock-outline" width="16" height="16" />
+                        <span>{{ $t('scheduleSend') }}</span>
+                      </div>
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </el-button-group>
           </div>
         </div>
       </div>
     </div>
+    <el-dialog v-model="showScheduleDialog" :title="$t('scheduleSend')" class="schedule-dialog" append-to-body>
+      <div class="schedule-body">
+        <div class="schedule-presets">
+          <el-button size="small" @click="applySchedulePreset('1h')">{{ $t('inOneHour') }}</el-button>
+          <el-button size="small" @click="applySchedulePreset('tomorrowMorning')">{{ $t('tomorrowMorning') }}</el-button>
+          <el-button size="small" @click="applySchedulePreset('tomorrowAfternoon')">{{ $t('tomorrowAfternoon') }}</el-button>
+        </div>
+        <el-date-picker
+            v-model="scheduleDateTime"
+            type="datetime"
+            :placeholder="$t('pickScheduleTime')"
+            :disabled-date="disablePastDate"
+            style="width: 100%"
+        />
+        <div class="schedule-footer">
+          <el-button @click="showScheduleDialog = false">{{ $t('cancel') }}</el-button>
+          <el-button type="primary" @click="confirmScheduleSend">{{ $t('scheduleSendBtn') }}</el-button>
+        </div>
+      </div>
+    </el-dialog>
     <el-dialog top="10vh" v-model="showContacts" @closed="clearSelectContact" :title="t('recentContacts')">
       <el-table ref="contactsTabRef" row-key="email" :data="contacts" style="height: 445px">
         <el-table-column type="selection" width="32" />
@@ -119,6 +173,8 @@ import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed} fro
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import {emailSend} from "@/request/email.js";
+import {accountList} from "@/request/account.js";
+import {hasPerm} from "@/perm/perm.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
@@ -188,6 +244,149 @@ const showCc = ref(false)
 const showBcc = ref(false)
 const ccRef = ref()
 const bccRef = ref()
+const availableAccounts = ref([])
+const showScheduleDialog = ref(false)
+const scheduleDateTime = ref(null)
+const initialAutoSignature = ref('')
+
+function buildSignatureHtml(signature) {
+  const trimmed = String(signature || '').trim();
+  if (!trimmed) return '';
+  const htmlLines = escapeHtml(trimmed).replace(/\r?\n/g, '<br>');
+  return `<div class="laca-signature" data-signature="1"><br>--<br>${htmlLines}</div>`;
+}
+
+function replaceSignatureInHtml(html, newSignature) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div>${html || ''}</div>`, 'text/html');
+  const root = doc.body.firstElementChild;
+  root.querySelectorAll('.laca-signature, [data-signature="1"]').forEach(el => el.remove());
+
+  const sigHtml = buildSignatureHtml(newSignature);
+  if (sigHtml) {
+    const sigDoc = parser.parseFromString(sigHtml, 'text/html');
+    const sigNode = sigDoc.body.firstElementChild;
+    const anchor = root.querySelector('.forward-header, .reply-quote-wrap, blockquote');
+    if (anchor && anchor.parentNode === root) {
+      root.insertBefore(sigNode, anchor);
+    } else {
+      root.appendChild(sigNode);
+    }
+  }
+  return root.innerHTML;
+}
+
+async function loadAvailableAccounts() {
+  try {
+    let list = [];
+    if (settingStore.settings.manyEmail === 0 && hasPerm('account:query')) {
+      list = await accountList(0, 30) || [];
+    }
+    if (list.length === 0 && userStore.user.account?.accountId) {
+      list = [userStore.user.account];
+    }
+    // Sync current signature changes from userStore / accountStore
+    list = list.map(acc => {
+      if (userStore.user.account?.accountId === acc.accountId && userStore.user.account.signature !== undefined) {
+        return { ...acc, signature: userStore.user.account.signature };
+      }
+      if (accountStore.currentAccount?.accountId === acc.accountId && accountStore.currentAccount.signature !== undefined) {
+        return { ...acc, signature: accountStore.currentAccount.signature };
+      }
+      return acc;
+    });
+    availableAccounts.value = list;
+  } catch (e) {
+    if (userStore.user.account?.accountId) {
+      availableAccounts.value = [userStore.user.account];
+    }
+  }
+}
+
+function getCurrentSenderAccount() {
+  const currentId = accountStore.currentAccount?.accountId || userStore.user.account?.accountId;
+  const fromList = availableAccounts.value.find(a => a.accountId === currentId);
+  if (fromList) return fromList;
+  if (accountStore.currentAccount?.email) return accountStore.currentAccount;
+  return userStore.user.account || {
+    accountId: -1,
+    email: userStore.user.email,
+    name: userStore.user.name,
+    signature: ''
+  };
+}
+
+function onSenderAccountChange(accountId) {
+  const acc = availableAccounts.value.find(a => a.accountId === accountId);
+  if (!acc) return;
+  form.accountId = acc.accountId;
+  form.sendEmail = acc.email;
+  form.name = acc.name;
+
+  const currentHtml = editor.value?.getContent?.() || form.content || '';
+  const wasUnchangedAuto = (
+    (backReply.content && currentHtml === backReply.content) ||
+    (initialAutoSignature.value && currentHtml === initialAutoSignature.value)
+  );
+  const nextHtml = replaceSignatureInHtml(currentHtml, acc.signature || '');
+  editor.value?.setContent?.(nextHtml);
+  form.content = nextHtml;
+
+  if (wasUnchangedAuto) {
+    nextTick(() => {
+      const updated = editor.value?.getContent?.() || nextHtml;
+      if (backReply.sendType) {
+        backReply.content = updated;
+      } else {
+        initialAutoSignature.value = updated;
+      }
+    });
+  }
+}
+
+function handleSendDropdown(command) {
+  if (command === 'schedule') {
+    applySchedulePreset('1h');
+    showScheduleDialog.value = true;
+  }
+}
+
+function applySchedulePreset(preset) {
+  const now = new Date();
+  if (preset === '1h') {
+    scheduleDateTime.value = new Date(now.getTime() + 60 * 60 * 1000);
+  } else if (preset === 'tomorrowMorning') {
+    const d = new Date(now);
+    d.setDate(d.getDate() + 1);
+    d.setHours(8, 0, 0, 0);
+    scheduleDateTime.value = d;
+  } else if (preset === 'tomorrowAfternoon') {
+    const d = new Date(now);
+    d.setDate(d.getDate() + 1);
+    d.setHours(14, 0, 0, 0);
+    scheduleDateTime.value = d;
+  }
+}
+
+function disablePastDate(time) {
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  return time.getTime() < todayStart.getTime();
+}
+
+function confirmScheduleSend() {
+  if (!scheduleDateTime.value || new Date(scheduleDateTime.value).getTime() <= Date.now()) {
+    ElMessage({
+      message: t('invalidScheduleTimeMsg'),
+      type: 'error',
+      plain: true,
+    });
+    return;
+  }
+  const targetTime = scheduleDateTime.value;
+  showScheduleDialog.value = false;
+  sendEmail(targetTime);
+}
 
 function openCcRow(type) {
   if (type === 'cc') showCc.value = true
@@ -370,7 +569,7 @@ function chooseFile() {
   }
 }
 
-async function sendEmail() {
+async function sendEmail(scheduledAt = null) {
 
   if (form.receiveEmail.length === 0) {
     ElMessage({
@@ -421,8 +620,10 @@ async function sendEmail() {
     return
   }
 
+  const isScheduledSend = Boolean(scheduledAt);
+
   percentMessage = ElMessage({
-    message: () => h(sendPercent, {value: percent.value, desc: t('sending')}),
+    message: () => h(sendPercent, {value: percent.value, desc: isScheduledSend ? t('scheduling') : t('sending')}),
     dangerouslyUseHTMLString: true,
     plain: true,
     duration: 0,
@@ -436,17 +637,24 @@ async function sendEmail() {
   const payload = {...toRaw(form)}
   payload.forwardAttIds = form.forwardAtts.map(item => item.attId)
   delete payload.forwardAtts
+  if (isScheduledSend) {
+    payload.sendAt = new Date(scheduledAt).toISOString();
+  }
 
   emailSend(payload, (e) => {
     percent.value = Math.round((e.loaded * 98) / e.total)
   }).then(emailList => {
     const email = emailList[0]
-    emailList.forEach(item => {
-      emailStore.sendScroll?.addItem(item)
-    })
+    if (isScheduledSend) {
+      emailStore.scheduledScroll?.refreshList?.()
+    } else {
+      emailList.forEach(item => {
+        emailStore.sendScroll?.addItem(item)
+      })
+    }
 
     ElNotification({
-      title: t('sendSuccessMsg'),
+      title: isScheduledSend ? t('scheduleSuccessMsg') : t('sendSuccessMsg'),
       type: "success",
       message: h('span', {style: 'color: var(--el-text-color-primary)'}, email.subject),
       position: 'bottom-right'
@@ -516,6 +724,7 @@ function resetForm() {
   backReply.receiveEmail = []
   backReply.ccCount = 0
   backReply.sendType = ''
+  initialAutoSignature.value = ''
   editor.value.clearEditor()
 }
 
@@ -537,8 +746,11 @@ function hasPrefix(subject, prefixes) {
   return prefixes.some(prefix => lower.startsWith(prefix.toLowerCase()))
 }
 
-function openForward(email) {
+async function openForward(email) {
   resetForm();
+  await loadAvailableAccounts();
+  const senderAcc = getCurrentSenderAccount();
+  const sigHtml = buildSignatureHtml(senderAcc.signature);
 
   email.subject = email.subject || ''
 
@@ -554,7 +766,8 @@ function openForward(email) {
 
   setTimeout(() => {
     defValue.value = `
-    <div></div>
+    <div><br></div>
+    ${sigHtml}
     <div><br></div>
     <div class="forward-header">
       <div>---------- ${t('forwardedMessage')} ---------</div>
@@ -566,7 +779,7 @@ function openForward(email) {
     </div>
     <br>
     <div>${originalBodyHtml(email)}</div>`
-    open()
+    open({ skipSignature: true })
 
     nextTick(() => {
       backReply.content = editor.value.getContent()
@@ -580,9 +793,12 @@ function openForward(email) {
 }
 
 // all = true: "Trả lời tất cả" — gửi cho người gửi + mọi người trong To/Cc (trừ chính mình)
-function openReply(email, all = false) {
+async function openReply(email, all = false) {
 
   resetForm();
+  await loadAvailableAccounts();
+  const senderAcc = getCurrentSenderAccount();
+  const sigHtml = buildSignatureHtml(senderAcc.signature);
 
   email.subject = email.subject || ''
 
@@ -616,17 +832,20 @@ function openReply(email, all = false) {
 
   setTimeout(() => {
     defValue.value = `
-    <div></div>
-    <div>
-    <br>
-        ${formatDetailDate(email.createTime)} ${escapeHtml(email.name)} &lt;${escapeHtml(email.sendEmail)}&gt; ${t('wrote')}:
-    </div>
-    <blockquote class="mceNonEditable" style="margin: 0 0 0 0.8ex;border-left: 1px solid rgb(204,204,204);padding-left: 1ex;">
-      <article>
-          ${originalBodyHtml(email)}
-      </article>
-    </blockquote>`
-    open()
+    <div><br></div>
+    ${sigHtml}
+    <div class="reply-quote-wrap">
+      <div>
+      <br>
+          ${formatDetailDate(email.createTime)} ${escapeHtml(email.name)} &lt;${escapeHtml(email.sendEmail)}&gt; ${t('wrote')}:
+      </div>
+      <blockquote class="mceNonEditable" style="margin: 0 0 0 0.8ex;border-left: 1px solid rgb(204,204,204);padding-left: 1ex;">
+        <article>
+            ${originalBodyHtml(email)}
+        </article>
+      </blockquote>
+    </div>`
+    open({ skipSignature: true })
 
     nextTick(() => {
       backReply.content = editor.value.getContent()
@@ -645,21 +864,32 @@ function formatImage(content) {
   return content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
 }
 
-function open() {
-  if (!accountStore.currentAccount.email) {
-    form.sendEmail = userStore.user.email;
-    form.accountId = userStore.user.account.accountId;
-    form.name = userStore.user.name;
-  } else {
-    form.sendEmail = accountStore.currentAccount.email;
-    form.accountId = accountStore.currentAccount.accountId;
-    form.name = accountStore.currentAccount.name;
+async function open(options = {}) {
+  await loadAvailableAccounts();
+  const senderAcc = getCurrentSenderAccount();
+  form.sendEmail = senderAcc.email || userStore.user.email;
+  form.accountId = senderAcc.accountId || userStore.user.account.accountId;
+  form.name = senderAcc.name || userStore.user.name;
+
+  if (!options?.skipSignature) {
+    const sigHtml = buildSignatureHtml(senderAcc.signature);
+    if (sigHtml && !form.content) {
+      defValue.value = '';
+      setTimeout(() => {
+        defValue.value = `<div><br></div>${sigHtml}`;
+        nextTick(() => {
+          initialAutoSignature.value = editor.value?.getContent?.() || defValue.value;
+        });
+      });
+    }
   }
+
   show.value = true;
   editor.value.focus()
 }
 
-function openDraft(draft) {
+async function openDraft(draft) {
+  await loadAvailableAccounts();
   Object.assign(form, {...draft})
   form.cc = form.cc || []
   form.bcc = form.bcc || []
@@ -701,7 +931,9 @@ function close() {
     return;
   }
 
-  if (!(form.content || form.subject || form.receiveEmail.length > 0)) {
+  const currentEditorHtml = editor.value?.getContent?.() || '';
+  const onlyAutoSig = Boolean(initialAutoSignature.value) && currentEditorHtml === initialAutoSignature.value;
+  if (!form.subject && form.receiveEmail.length === 0 && (!currentEditorHtml || onlyAutoSig)) {
     show.value = false
     resetForm()
     return;
@@ -964,5 +1196,49 @@ function close() {
 
 .icon {
   cursor: pointer;
+}
+
+.sender-select {
+  margin-left: 8px;
+  width: min(320px, 55vw);
+}
+
+.send-actions {
+  display: flex;
+  align-items: center;
+}
+
+.send-btn-group {
+  display: inline-flex;
+  align-items: center;
+}
+
+.schedule-trigger-btn {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.schedule-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.schedule-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.schedule-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.schedule-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>

@@ -78,6 +78,10 @@ const vi = {
 	updateEmailStatusFail: 'Không cập nhật được trạng thái thư',
 	invalidAction: 'Thao tác hàng loạt không hợp lệ',
 	invalidBlockPattern: 'Vui lòng nhập địa chỉ email hoặc tên miền hợp lệ',
+	signatureTooLong: 'Chữ ký không được vượt quá 4000 ký tự',
+	invalidDateRange: 'Khoảng ngày không hợp lệ',
+	emptyAutoReplyBody: 'Nội dung tự trả lời không được để trống',
+	invalidScheduleTime: 'Thời gian hẹn gửi phải ở trong tương lai',
 	perms: {
 		"邮件": "Thư",
 		"邮件发送": "Gửi thư",

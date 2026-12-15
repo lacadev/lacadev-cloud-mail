@@ -28,10 +28,35 @@ import rateLimit from '../utils/rate-limit';
 import permService from './perm-service';
 import userBlockService from './user-block-service';
 import ftsUtils from '../utils/fts-utils';
+import autoReplyService from './auto-reply-service';
 import { v4 as uuidv4 } from 'uuid';
 
 function toUtcSqlTimestamp(ms = Date.now()) {
 	return new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
+}
+
+function parseSendAtMs(raw) {
+	if (raw === undefined || raw === null || raw === '') {
+		return null;
+	}
+	if (typeof raw === 'number') {
+		return Number.isFinite(raw) ? raw : NaN;
+	}
+	const str = String(raw).trim();
+	if (!str) return null;
+	if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)) {
+		return Date.parse(str.replace(' ', 'T') + 'Z');
+	}
+	return Date.parse(str);
+}
+
+function parseStoredAddresses(json) {
+	try {
+		const arr = typeof json === 'string' ? JSON.parse(json || '[]') : (json || []);
+		return arr.map(item => item?.address).filter(Boolean);
+	} catch (_) {
+		return [];
+	}
 }
 
 function normalizeEmailIds(raw) {
@@ -106,6 +131,7 @@ function mapRawEmailRow(row) {
 		delTime: row.del_time ?? null,
 		folder: row.folder || emailConst.folder.INBOX,
 		threadId: row.thread_id ?? row.email_id,
+		sendAt: row.send_at ?? null,
 		starId: row.star_id ?? null,
 		isStar: row.star_id != null ? 1 : 0,
 		threadCount: row.thread_count != null ? Number(row.thread_count) : 1
@@ -199,6 +225,8 @@ const emailService = {
 		];
 		if (isReceive) {
 			latestEmailConditions.push(eq(email.folder, emailConst.folder.INBOX));
+		} else {
+			latestEmailConditions.push(ne(email.status, emailConst.status.SCHEDULED));
 		}
 
 		const latestEmailQuery = orm(c).select().from(email).where(and(...latestEmailConditions))
@@ -311,6 +339,8 @@ const emailService = {
 		];
 		if (isReceive) {
 			baseConditions.push(eq(email.folder, emailConst.folder.INBOX));
+		} else {
+			baseConditions.push(ne(email.status, emailConst.status.SCHEDULED));
 		}
 
 		const query = orm(c)
@@ -489,9 +519,13 @@ const emailService = {
 	},
 
 	//邮件发送
-	async send(c, params, userId) {
+	async send(c, params, userId, options = {}) {
 
-		await rateLimit.assertSendAllowed(c, userId);
+		const isAutoReply = Boolean(options?.isAutoReply);
+
+		if (!isAutoReply) {
+			await rateLimit.assertSendAllowed(c, userId);
+		}
 
 		let {
 			accountId, //发送账号id
@@ -505,8 +539,17 @@ const emailService = {
 			text, //邮件纯文本
 			content, //邮件内容
 			subject, //邮件标题
-			attachments = [] //附件
+			attachments = [], //附件
+			sendAt = null //定时发送时间
 		} = params;
+
+		const sendAtMs = isAutoReply ? null : parseSendAtMs(sendAt);
+		if (sendAt !== null && sendAt !== undefined && sendAt !== '') {
+			if (Number.isNaN(sendAtMs) || sendAtMs <= Date.now()) {
+				throw new BizError(t('invalidScheduleTime'));
+			}
+		}
+		const isScheduled = Boolean(sendAtMs);
 
 		//规范化 To / Cc / Bcc，同一地址只保留在优先级最高的一栏
 		receiveEmail = normalizeAddressList(receiveEmail);
@@ -524,7 +567,7 @@ const emailService = {
 
 		let { imageDataList, html } = await attService.toImageUrlHtml(c, content);
 
-		//判断是否关闭发件功能
+		//判断是否关闭发件功能（自动回复同样受系统开关限制）
 		if (send === settingConst.send.CLOSE) {
 			throw new BizError(t('disabledSend'), 403);
 		}
@@ -540,20 +583,27 @@ const emailService = {
 
 		if (c.env.admin !== userRow.email) {
 
+			if (isAutoReply) {
+				const permKeys = await permService.userPermKeys(c, userId);
+				if (!permKeys.includes('email:send')) {
+					throw new BizError(t('unauthorized'), 403);
+				}
+			}
+
 			//发件被禁用
 			if (roleRow.sendType === 'ban') {
 				throw new BizError(t('bannedSend'), 403);
 			}
 
-			//发件被禁用
+			//仅允许站内发件
 			if (roleRow.sendType === 'internal' && !allInternal) {
 				throw new BizError(t('onlyInternalSend'), 403);
 			}
 
 		}
 
-		//如果不是管理员，权限设置了发送次数
-		if (c.env.admin !== userRow.email && roleRow.sendCount) {
+		//如果不是管理员，权限设置了发送次数（自动回复不扣减额度）
+		if (!isAutoReply && c.env.admin !== userRow.email && roleRow.sendCount) {
 
 			if (userRow.sendCount >= roleRow.sendCount) {
 				if (roleRow.sendType === 'day') throw new BizError(t('daySendLimit'), 403);
@@ -639,10 +689,19 @@ const emailService = {
 			throw new BizError(t('attLimit'));
 		}
 
+		if (imageDataList.length > 10) {
+			throw new BizError(t('imageAttLimit'));
+		}
+
 		let sendResult = {};
 
 		//回复时串联 References，保持会话线程
 		const references = [emailRow.relation, emailRow.messageId].filter(Boolean).join(' ').trim();
+
+		const extraHeaders = isAutoReply ? {
+			'Auto-Submitted': 'auto-replied',
+			'Precedence': 'auto_reply'
+		} : null;
 
 		const providerParams = {
 			name,
@@ -656,11 +715,12 @@ const emailService = {
 			attachments: [...imageDataList, ...attachments],
 			sendType,
 			messageId: emailRow.messageId,
-			references
+			references,
+			extraHeaders
 		};
 
-		//存在站外邮箱时，如果配置了 Cloudflare Email Service 就优先使用，否则使用 Resend
-		if (!allInternal) {
+		//存在站外邮箱时（非定时发送），立即通过发信服务发送
+		if (!isScheduled && !allInternal) {
 
 			if (useCloudflareEmail) {
 				sendResult = await this.sendByCloudflareEmail(c, providerParams);
@@ -690,12 +750,17 @@ const emailService = {
 		emailData.content = html;
 		emailData.text = text;
 		emailData.accountId = accountId;
-		emailData.status = useCloudflareEmail ? emailConst.status.DELIVERED : emailConst.status.SENT;
+		emailData.status = isScheduled
+			? emailConst.status.SCHEDULED
+			: (useCloudflareEmail ? emailConst.status.DELIVERED : emailConst.status.SENT);
 		emailData.type = emailConst.type.SEND;
 		emailData.userId = userId;
 		emailData.resendEmailId = data?.id;
 		emailData.messageId = `<${uuidv4()}@${domain}>`;
 		emailData.folder = emailConst.folder.INBOX;
+		if (isScheduled) {
+			emailData.sendAt = toUtcSqlTimestamp(sendAtMs);
+		}
 
 		const recipient = [];
 
@@ -719,8 +784,8 @@ const emailService = {
 			}
 		}
 
-		//如果权限有发送次数增加用户发送次数
-		if (roleRow.sendCount && roleRow.sendType !== 'internal') {
+		//如果权限有发送次数增加用户发送次数（定时发送推迟到真正发出时扣减；自动回复不扣减）
+		if (!isScheduled && !isAutoReply && roleRow.sendCount && roleRow.sendType !== 'internal') {
 			await userService.incrUserSendCount(c, allRecipients.length, userId);
 		}
 
@@ -733,9 +798,6 @@ const emailService = {
 
 		//保存内嵌附件
 		if (imageDataList.length > 0) {
-			if (imageDataList.length > 10) {
-				throw new BizError(t('imageAttLimit'));
-			}
 			await attService.saveArticleAtt(c, imageDataList, userId, accountId, emailResult.emailId);
 		}
 
@@ -747,9 +809,13 @@ const emailService = {
 		const attList = await attService.selectByEmailIds(c, [emailResult.emailId]);
 		emailResult.attList = attList;
 
+		if (isScheduled) {
+			return [ emailResult ];
+		}
+
 		//如果全是站内接收方，直接写入数据库
 		if (allInternal) {
-			await this.HandleOnSiteEmail(c, allRecipients, emailResult, attList);
+			await this.HandleOnSiteEmail(c, allRecipients, emailResult, attList, { isAutoReply });
 		}
 
 		const dateStr = dayjs().format('YYYY-MM-DD');
@@ -794,11 +860,16 @@ const emailService = {
 			sendForm.attachments = attachments;
 		}
 
+		const headers = {};
 		if (params.sendType === 'reply' && params.messageId) {
-			sendForm.headers = {
-				'in-reply-to': params.messageId,
-				'references': params.references || params.messageId
-			};
+			headers['in-reply-to'] = params.messageId;
+			headers['references'] = params.references || params.messageId;
+		}
+		if (params.extraHeaders) {
+			Object.assign(headers, params.extraHeaders);
+		}
+		if (Object.keys(headers).length > 0) {
+			sendForm.headers = headers;
 		}
 
 		const result = await c.env.email.send(sendForm);
@@ -830,11 +901,16 @@ const emailService = {
 			sendForm.bcc = [...params.bcc];
 		}
 
+		const headers = {};
 		if (params.sendType === 'reply' && params.messageId) {
-			sendForm.headers = {
-				'in-reply-to': params.messageId,
-				'references': params.references || params.messageId
-			};
+			headers['in-reply-to'] = params.messageId;
+			headers['references'] = params.references || params.messageId;
+		}
+		if (params.extraHeaders) {
+			Object.assign(headers, params.extraHeaders);
+		}
+		if (Object.keys(headers).length > 0) {
+			sendForm.headers = headers;
 		}
 
 		return await resend.emails.send(sendForm);
@@ -948,9 +1024,10 @@ const emailService = {
 	},
 
 	//处理站内邮件发送
-	async HandleOnSiteEmail(c, receiveEmail, sendEmailData, attList) {
+	async HandleOnSiteEmail(c, receiveEmail, sendEmailData, attList, options = {}) {
 
 		const { noRecipient, blockAction } = await settingService.query(c);
+		const isAutoReply = Boolean(options?.isAutoReply);
 
 		//查询所有收件人账号信息
 		let accountList = await orm(c).select().from(account).where(inArray(account.email, receiveEmail)).all();
@@ -1066,6 +1143,27 @@ const emailService = {
 				attValues.userId = emailRow.userId;
 				attValues.attId = null;
 				await orm(c).insert(att).values(attValues).run();
+			}
+
+			// 触发站内收件人的自动回复（自动回复本身不再触发，避免循环）
+			if (!isAutoReply && emailRow.userId > 0 && emailRow.status === emailConst.status.RECEIVE && emailRow.folder === emailConst.folder.INBOX) {
+				const recipientAccount = accountList.find(a => a.accountId === emailRow.accountId);
+				if (recipientAccount && recipientAccount.isDel === isDel.NORMAL) {
+					try {
+						const recipientUser = await userService.selectById(c, emailRow.userId);
+						if (recipientUser) {
+							await autoReplyService.maybeSendAutoReply(c, {
+								userRow: recipientUser,
+								accountRow: recipientAccount,
+								incomingEmail: emailRow,
+								headers: [],
+								isSpam: false
+							});
+						}
+					} catch (autoReplyErr) {
+						console.error('On-site auto-reply failed:', autoReplyErr);
+					}
+				}
 			}
 
 		}
@@ -1791,7 +1889,7 @@ const emailService = {
 				WHERE email_fts MATCH ?
 					AND e.user_id = ?
 					AND e.is_del = 0
-					AND e.status != ?
+					AND e.status NOT IN (?, ?)
 					${accountSql}
 					${cursorSql}
 				ORDER BY e.email_id DESC
@@ -1805,15 +1903,15 @@ const emailService = {
 				WHERE email_fts MATCH ?
 					AND e.user_id = ?
 					AND e.is_del = 0
-					AND e.status != ?
+					AND e.status NOT IN (?, ?)
 					${accountSql}
 			`;
 
-			const listBindings = [userId, ftsQuery, userId, emailConst.status.SAVING, ...extraBindings];
+			const listBindings = [userId, ftsQuery, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...extraBindings];
 			if (cursor > 0) listBindings.push(cursor);
 			listBindings.push(size);
 
-			const totalBindings = [ftsQuery, userId, emailConst.status.SAVING, ...extraBindings];
+			const totalBindings = [ftsQuery, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...extraBindings];
 
 			const [listRes, totalRow] = await Promise.all([
 				c.env.db.prepare(listSql).bind(...listBindings).all(),
@@ -1843,7 +1941,7 @@ const emailService = {
 				LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?
 				WHERE e.user_id = ?
 					AND e.is_del = 0
-					AND e.status != ?
+					AND e.status NOT IN (?, ?)
 					${accountSql}
 					AND ${whereLike}
 					${cursorSql}
@@ -1856,16 +1954,16 @@ const emailService = {
 				FROM email e
 				WHERE e.user_id = ?
 					AND e.is_del = 0
-					AND e.status != ?
+					AND e.status NOT IN (?, ?)
 					${accountSql}
 					AND ${whereLike}
 			`;
 
-			const listBindings = [userId, userId, emailConst.status.SAVING, ...accountBindings, ...likeBindings];
+			const listBindings = [userId, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...accountBindings, ...likeBindings];
 			if (cursor > 0) listBindings.push(cursor);
 			listBindings.push(size);
 
-			const totalBindings = [userId, emailConst.status.SAVING, ...accountBindings, ...likeBindings];
+			const totalBindings = [userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...accountBindings, ...likeBindings];
 
 			const [listRes, totalRow] = await Promise.all([
 				c.env.db.prepare(listSql).bind(...listBindings).all(),
@@ -1897,6 +1995,7 @@ const emailService = {
 					eq(email.userId, userId),
 					eq(email.isDel, isDel.NORMAL),
 					ne(email.status, emailConst.status.SAVING),
+					ne(email.status, emailConst.status.SCHEDULED),
 					ne(email.folder, emailConst.folder.SPAM),
 					sql`COALESCE(${email.threadId}, ${email.emailId}) = ${tid}`
 				)
@@ -1911,6 +2010,234 @@ const emailService = {
 
 		await this.emailAddAtt(c, list);
 		return list;
+	},
+
+	async scheduledList(c, params, userId) {
+		let { emailId, size } = params;
+		size = Number(size) || 20;
+		emailId = Number(emailId) || 0;
+		if (size > 50) size = 50;
+
+		const baseCond = and(
+			eq(email.userId, userId),
+			eq(email.type, emailConst.type.SEND),
+			eq(email.status, emailConst.status.SCHEDULED),
+			eq(email.isDel, isDel.NORMAL)
+		);
+
+		const listQuery = orm(c)
+			.select({ ...email })
+			.from(email)
+			.where(emailId > 0 ? and(baseCond, gt(email.emailId, emailId)) : baseCond)
+			.orderBy(asc(email.sendAt), asc(email.emailId))
+			.limit(size)
+			.all();
+
+		const totalQuery = orm(c)
+			.select({ total: count() })
+			.from(email)
+			.where(baseCond)
+			.get();
+
+		let [list, totalRow] = await Promise.all([listQuery, totalQuery]);
+
+		list = list.map(item => ({
+			...item,
+			isStar: 0,
+			threadCount: 1
+		}));
+
+		await this.emailAddAtt(c, list);
+		return { list, total: totalRow?.total || 0 };
+	},
+
+	async cancelScheduled(c, params, userId) {
+		const ids = normalizeEmailIds(params?.emailIds || params?.emailId);
+		if (ids.length === 0) {
+			return { cancelled: 0 };
+		}
+
+		const ownedRows = await orm(c)
+			.select({ emailId: email.emailId })
+			.from(email)
+			.where(and(
+				eq(email.userId, userId),
+				eq(email.status, emailConst.status.SCHEDULED),
+				eq(email.isDel, isDel.NORMAL),
+				inArray(email.emailId, ids)
+			))
+			.all();
+
+		const ownedIds = ownedRows.map(r => r.emailId);
+		if (ownedIds.length === 0) {
+			return { cancelled: 0 };
+		}
+
+		await attService.removeByEmailIds(c, ownedIds);
+		await starService.removeByEmailIds(c, ownedIds);
+		await orm(c).delete(email)
+			.where(and(eq(email.userId, userId), eq(email.status, emailConst.status.SCHEDULED), inArray(email.emailId, ownedIds)))
+			.run();
+
+		return { cancelled: ownedIds.length };
+	},
+
+	async processScheduledEmails(c, nowMs = Date.now()) {
+		const nowSql = toUtcSqlTimestamp(nowMs);
+		const dueRes = await c.env.db
+			.prepare(`SELECT email_id FROM email WHERE status = ? AND is_del = 0 AND send_at IS NOT NULL AND send_at <= ? ORDER BY send_at ASC LIMIT 50`)
+			.bind(emailConst.status.SCHEDULED, nowSql)
+			.all();
+
+		const dueIds = (dueRes.results || []).map(r => r.email_id);
+		let sent = 0;
+		let failed = 0;
+
+		for (const id of dueIds) {
+			// Atomically claim the scheduled row to avoid duplicate sends across concurrent crons
+			const claimed = await c.env.db
+				.prepare(`UPDATE email SET status = ? WHERE email_id = ? AND status = ? AND is_del = 0 RETURNING *`)
+				.bind(emailConst.status.SAVING, id, emailConst.status.SCHEDULED)
+				.first();
+
+			if (!claimed) {
+				continue;
+			}
+
+			const emailRow = mapRawEmailRow(claimed);
+			try {
+				await this.dispatchScheduledEmail(c, emailRow);
+				sent++;
+			} catch (err) {
+				failed++;
+				console.error(`Scheduled email ${id} dispatch failed:`, err);
+				await orm(c).update(email)
+					.set({
+						status: emailConst.status.FAILED,
+						message: JSON.stringify({ message: err?.message || 'Scheduled send failed' })
+					})
+					.where(eq(email.emailId, id))
+					.run();
+			}
+		}
+
+		return { processed: sent + failed, sent, failed };
+	},
+
+	async dispatchScheduledEmail(c, emailRow) {
+		const { resendTokens, r2Domain, send, domainList } = await settingService.query(c);
+		if (send === settingConst.send.CLOSE) {
+			throw new BizError(t('disabledSend'), 403);
+		}
+
+		const userRow = await userService.selectById(c, emailRow.userId);
+		if (!userRow) {
+			throw new BizError(t('notExistUser'));
+		}
+		const roleRow = await roleService.selectById(c, userRow.type);
+		const accountRow = await accountService.selectById(c, emailRow.accountId);
+		if (!accountRow || accountRow.userId !== emailRow.userId) {
+			throw new BizError(t('senderAccountNotExist'));
+		}
+
+		const receiveEmail = parseStoredAddresses(emailRow.recipient);
+		const cc = parseStoredAddresses(emailRow.cc);
+		const bcc = parseStoredAddresses(emailRow.bcc);
+		const allRecipients = [...receiveEmail, ...cc, ...bcc];
+
+		if (receiveEmail.length === 0) {
+			throw new BizError(t('emptyEmail'));
+		}
+
+		const allInternal = allRecipients.every(addr => {
+			const domain = '@' + emailUtils.getDomain(addr);
+			return domainList.includes(domain);
+		});
+
+		if (c.env.admin !== userRow.email) {
+			if (roleRow.sendType === 'ban') {
+				throw new BizError(t('bannedSend'), 403);
+			}
+			if (roleRow.sendType === 'internal' && !allInternal) {
+				throw new BizError(t('onlyInternalSend'), 403);
+			}
+			if (roleRow.sendCount && Number(userRow.sendCount) + allRecipients.length > roleRow.sendCount) {
+				throw new BizError(roleRow.sendType === 'day' ? t('daySendLimit') : t('totalSendLimit'), 403);
+			}
+		}
+
+		const attList = await attService.selectByEmailIds(c, [emailRow.emailId]);
+
+		if (allInternal) {
+			await this.HandleOnSiteEmail(c, allRecipients, emailRow, attList);
+		} else {
+			const domain = emailUtils.getDomain(accountRow.email);
+			const resendToken = resendTokens[domain];
+			const useCloudflareEmail = !!c.env.email;
+
+			if (!useCloudflareEmail && !resendToken) {
+				throw new BizError(t('noSendProvider'));
+			}
+
+			const outboundAttachments = [];
+			for (const attRow of attList) {
+				const obj = await r2Service.getObj(c, attRow.key);
+				if (!obj) continue;
+				const buff = obj instanceof ArrayBuffer ? obj : await obj.arrayBuffer();
+				outboundAttachments.push({
+					filename: attRow.filename,
+					contentType: attRow.mimeType,
+					mimeType: attRow.mimeType,
+					size: attRow.size,
+					content: buff
+				});
+			}
+
+			const html = (emailRow.content || '').replace(/{{domain}}/g, domainUtils.toOssDomain(r2Domain) + '/');
+			const providerParams = {
+				name: emailRow.name,
+				accountEmail: accountRow.email,
+				receiveEmail,
+				cc,
+				bcc,
+				subject: emailRow.subject,
+				text: emailRow.text,
+				html,
+				attachments: outboundAttachments,
+				sendType: emailRow.inReplyTo ? 'reply' : '',
+				messageId: emailRow.inReplyTo || null,
+				references: emailRow.relation || ''
+			};
+
+			const sendResult = useCloudflareEmail
+				? await this.sendByCloudflareEmail(c, providerParams)
+				: await this.sendByResend(resendToken, providerParams);
+
+			if (sendResult?.error) {
+				throw new BizError(sendResult.error.message);
+			}
+
+			await orm(c).update(email)
+				.set({
+					status: useCloudflareEmail ? emailConst.status.DELIVERED : emailConst.status.SENT,
+					resendEmailId: sendResult?.data?.id || null
+				})
+				.where(eq(email.emailId, emailRow.emailId))
+				.run();
+		}
+
+		if (roleRow.sendCount && roleRow.sendType !== 'internal') {
+			await userService.incrUserSendCount(c, allRecipients.length, emailRow.userId);
+		}
+
+		const dateStr = dayjs().format('YYYY-MM-DD');
+		let daySendTotal = await c.env.kv.get(kvConst.SEND_DAY_COUNT + dateStr);
+		if (!daySendTotal) {
+			await c.env.kv.put(kvConst.SEND_DAY_COUNT + dateStr, JSON.stringify(allRecipients.length), { expirationTtl: 60 * 60 * 24 });
+		} else {
+			daySendTotal = Number(daySendTotal) + allRecipients.length;
+			await c.env.kv.put(kvConst.SEND_DAY_COUNT + dateStr, JSON.stringify(daySendTotal), { expirationTtl: 60 * 60 * 24 });
+		}
 	}
 };
 

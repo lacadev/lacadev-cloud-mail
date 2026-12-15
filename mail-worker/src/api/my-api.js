@@ -18,6 +18,16 @@ app.put('/my/preferences', async (c) => {
 	return c.json(result.ok(prefs));
 });
 
+app.get('/my/autoReply', async (c) => {
+	const data = await userService.getAutoReply(c, userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.put('/my/autoReply', async (c) => {
+	const data = await userService.setAutoReply(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
 app.delete('/my/delete', async (c) => {
 	await userService.delete(c, userContext.getUserId(c));
 	return c.json(result.ok());

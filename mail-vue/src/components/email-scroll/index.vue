@@ -278,6 +278,18 @@
                       </button>
                     </el-tooltip>
                   </template>
+                  <template v-else-if="props.type === 'scheduled'">
+                    <el-tooltip :content="$t('cancelSchedule')" placement="top" :show-after="300">
+                      <button
+                          type="button"
+                          class="icon-btn"
+                          :aria-label="$t('cancelSchedule')"
+                          @click="emit('cancel-scheduled-row', [item.emailId])"
+                      >
+                        <Icon icon="mdi:clock-remove-outline" width="18" height="18"/>
+                      </button>
+                    </el-tooltip>
+                  </template>
                   <template v-else>
                     <el-tooltip
                         v-if="showStar && (allowStar || item.isStar)"
@@ -475,7 +487,15 @@
               </div>
             </template>
           </el-dropdown-item>
-          <el-dropdown-item v-if="props.type !== 'trash' && canDeleteRow" @click="rightDelete(rightClickEmail.emailId)">
+          <el-dropdown-item v-if="props.type === 'scheduled'" @click="emit('cancel-scheduled-row', [rightClickEmail.emailId])">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="mdi:clock-remove-outline" width="19" height="19"/>
+                <span>{{t('cancelSchedule')}}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="props.type !== 'trash' && props.type !== 'scheduled' && canDeleteRow" @click="rightDelete(rightClickEmail.emailId)">
             <template #default>
               <div class="right-dropdown-item">
                 <Icon icon="uiw:delete" width="16" height="20" style="margin-left: 1px;margin-right: 3px" />
@@ -499,7 +519,7 @@ import {useUiStore} from "@/store/ui.js";
 import {useSettingStore} from "@/store/setting.js";
 import {hasPerm} from "@/perm/perm.js";
 import {sleep} from "@/utils/time-utils.js"
-import {fromNow} from "@/utils/day.js";
+import {fromNow, formatDetailDate} from "@/utils/day.js";
 import {useI18n} from "vue-i18n";
 import {EmailUnreadEnum} from "@/enums/email-enum.js";
 import {emailBatch} from "@/request/email.js";
@@ -590,7 +610,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['jump', 'refresh-before', 'delete-draft', 'right-search', 'mark-spam', 'restore-row', 'permanent-delete-row', 'not-spam-row'])
+const emit = defineEmits(['jump', 'refresh-before', 'delete-draft', 'right-search', 'mark-spam', 'restore-row', 'permanent-delete-row', 'not-spam-row', 'cancel-scheduled-row'])
 const {t} = useI18n()
 const settingStore = useSettingStore()
 const uiStore = useUiStore();
@@ -687,7 +707,9 @@ onMounted(() => {
   window.addEventListener('wheel', handleWheel);
   timer = setInterval(() => {
     emailList.forEach(email => {
-      email.formatCreateTime = fromNow(email.createTime);
+      email.formatCreateTime = props.type === 'scheduled' && email.sendAt
+        ? formatDetailDate(email.sendAt)
+        : fromNow(email.createTime);
     })
   }, 1000 * 60);
 })
@@ -1198,7 +1220,9 @@ function addItem(email) {
   }
 
   email.formatText = htmlToText(email);
-  email.formatCreateTime = fromNow(email.formatCreateTime);
+  email.formatCreateTime = props.type === 'scheduled' && email.sendAt
+    ? formatDetailDate(email.sendAt)
+    : fromNow(email.createTime);
 
   if (props.timeSort) {
     if (noLoading.value) {
@@ -1362,7 +1386,9 @@ function getEmailList(refresh = false) {
 function handleList(list) {
   list.forEach(email => {
     email.formatText = htmlToText(email)
-    email.formatCreateTime = fromNow(email.createTime);
+    email.formatCreateTime = props.type === 'scheduled' && email.sendAt
+      ? formatDetailDate(email.sendAt)
+      : fromNow(email.createTime);
     email.test = t('received')
     const statusIconMap = {
       0: { icon: 'ic:round-mark-email-read', color: 'var(--el-color-success)', content: t('received') },
@@ -1373,6 +1399,7 @@ function handleList(list) {
       4: { icon: 'bi:send-exclamation-fill', color: 'var(--el-color-warning)', content: t('complained') },
       5: { icon: 'bi:send-arrow-up-fill',  color: 'var(--el-color-warning)', content: t('delayed') },
       7: { icon: 'ic:round-mark-email-read', color: 'var(--el-color-warning)', content: t('noRecipient') },
+      9: { icon: 'mdi:clock-outline', color: 'var(--el-color-primary)', content: t('scheduled') },
     };
 
     if (email.isDel) {

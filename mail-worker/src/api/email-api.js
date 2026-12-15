@@ -87,3 +87,26 @@ app.get('/email/thread/:threadId', async (c) => {
 	return c.json(result.ok(list));
 });
 
+app.get('/email/scheduled', async (c) => {
+	const data = await emailService.scheduledList(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.delete('/email/scheduled', async (c) => {
+	let params = c.req.query();
+	if (!params.emailIds && !params.emailId) {
+		try {
+			params = await c.req.json();
+		} catch (_) {
+			params = c.req.query();
+		}
+	}
+	const data = await emailService.cancelScheduled(c, params, userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.delete('/email/scheduled/:emailId', async (c) => {
+	const data = await emailService.cancelScheduled(c, { emailIds: [c.req.param('emailId')] }, userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+

@@ -44,8 +44,31 @@ const dbInit = {
 		await this.defNoticeEn(c);
 		await this.v3_2DB(c);
 		await this.v3_3DB(c);
+		await this.v3_4DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v3_4DB(c) {
+		const alterStatements = [
+			`ALTER TABLE account ADD COLUMN signature TEXT NOT NULL DEFAULT '';`,
+			`ALTER TABLE user ADD COLUMN auto_reply_enabled INTEGER NOT NULL DEFAULT 0;`,
+			`ALTER TABLE user ADD COLUMN auto_reply_subject TEXT NOT NULL DEFAULT '';`,
+			`ALTER TABLE user ADD COLUMN auto_reply_body TEXT NOT NULL DEFAULT '';`,
+			`ALTER TABLE user ADD COLUMN auto_reply_start TEXT DEFAULT '';`,
+			`ALTER TABLE user ADD COLUMN auto_reply_end TEXT DEFAULT '';`,
+			`ALTER TABLE email ADD COLUMN send_at DATETIME;`
+		];
+
+		for (const stmt of alterStatements) {
+			try {
+				await c.env.db.prepare(stmt).run();
+			} catch (e) {
+				console.warn(`跳过字段：${e.message}`);
+			}
+		}
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_scheduled_send_at ON email(status, send_at)`).run();
 	},
 
 	async v3_3DB(c) {

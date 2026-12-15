@@ -57,6 +57,16 @@ const routers = {
                 name: 'draft',
                 menu: true
             }
+        },
+        {
+            path: '/scheduled',
+            name: 'scheduled',
+            component: () => import('@/views/scheduled/index.vue'),
+            meta: {
+                title: 'scheduled',
+                name: 'scheduled',
+                menu: true
+            }
         }
     ],
     'user:query': [{

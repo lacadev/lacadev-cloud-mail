@@ -95,6 +95,7 @@ function jumpContent(email) {
   emailStore.contentData.showSpam = true
   emailStore.contentData.isTrash = false
   emailStore.contentData.isSpam = false
+  emailStore.contentData.isScheduled = false
   emailStore.contentData.expandThread = isThreadMode.value
   router.push('/message')
 }

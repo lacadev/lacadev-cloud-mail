@@ -27,6 +27,11 @@
           <Icon icon="ep:document" width="19" height="19" />
           <span class="menu-name" style="margin-left: 22px">{{$t('drafts')}}</span>
         </el-menu-item>
+        <el-menu-item @click="router.push({name: 'scheduled'})" index="scheduled" v-perm="'email:send'"
+                      :class="route.meta.name === 'scheduled' ? 'choose-item' : ''">
+          <Icon icon="mdi:clock-outline" width="20" height="20" />
+          <span class="menu-name" style="margin-left: 21px">{{$t('scheduled')}}</span>
+        </el-menu-item>
         <el-menu-item @click="router.push({name: 'star'})" index="star"
                       :class="route.meta.name === 'star' ? 'choose-item' : ''">
           <Icon icon="solar:star-line-duotone" width="20" height="20" />

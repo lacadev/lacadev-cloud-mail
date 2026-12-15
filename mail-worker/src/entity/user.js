@@ -18,6 +18,11 @@ const user = sqliteTable('user', {
 	sendCount: text('send_count').default(0),
 	regKeyId: integer('reg_key_id').default(0).notNull(),
 	isDel: integer('is_del').default(0).notNull(),
-	threadMode: integer('thread_mode').default(1).notNull()
+	threadMode: integer('thread_mode').default(1).notNull(),
+	autoReplyEnabled: integer('auto_reply_enabled').default(0).notNull(),
+	autoReplySubject: text('auto_reply_subject').default('').notNull(),
+	autoReplyBody: text('auto_reply_body').default('').notNull(),
+	autoReplyStart: text('auto_reply_start').default(''),
+	autoReplyEnd: text('auto_reply_end').default('')
 });
 export default user

@@ -217,6 +217,26 @@ const accountService = {
 		await orm(c).update(account).set({name}).where(and(eq(account.userId, userId),eq(account.accountId, accountId))).run();
 	},
 
+	async setSignature(c, params, userId) {
+		const accountId = Number(params?.accountId);
+		const signature = String(params?.signature ?? '');
+		if (signature.length > 4000) {
+			throw new BizError(t('signatureTooLong'));
+		}
+		if (!Number.isInteger(accountId) || accountId <= 0) {
+			throw new BizError(t('noUserAccount'));
+		}
+		const accountRow = await this.selectById(c, accountId);
+		if (!accountRow || accountRow.userId !== userId) {
+			throw new BizError(t('noUserAccount'));
+		}
+		await orm(c).update(account)
+			.set({ signature })
+			.where(and(eq(account.userId, userId), eq(account.accountId, accountId)))
+			.run();
+		return { accountId, signature };
+	},
+
 	async allAccount(c, params) {
 
 		let { userId, num, size } = params

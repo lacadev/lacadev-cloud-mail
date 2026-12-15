@@ -244,3 +244,89 @@ Kiểm tra:
 - `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 2 passed (2) | Tests 32 passed (32)` (đã thêm test R1 & N1 cho hội thoại 2 thư: batch delete & quick delete, spam & notSpam, aggregate unread + mark read, star giữ 1 thư, và cross-user isolation với `threadMode: 1` / `expandThread: true`).
 Cần duyệt: không có
 Việc chủ dự án phải tự làm: không có
+
+
+## PHASE 4 READY FOR REVIEW
+Thời gian: 2026-12-15 15:30
+Đã làm: 4.1, 4.2, 4.3
+Chưa làm / lệch plan (lý do): Không có — hoàn thành đầy đủ cả 3 mục 4.1, 4.2, 4.3 theo kế hoạch.
+File đã sửa:
+- mail-worker/wrangler.toml
+- mail-worker/src/const/entity-const.js
+- mail-worker/src/const/kv-const.js
+- mail-worker/src/entity/account.js
+- mail-worker/src/entity/user.js
+- mail-worker/src/entity/email.js
+- mail-worker/src/init/init.js
+- mail-worker/src/api/account-api.js
+- mail-worker/src/service/account-service.js
+- mail-worker/src/api/my-api.js
+- mail-worker/src/service/user-service.js
+- mail-worker/src/email/email.js
+- mail-worker/src/api/email-api.js
+- mail-worker/src/service/email-service.js
+- mail-worker/src/index.js
+- mail-worker/src/i18n/en.js
+- mail-worker/src/i18n/vi.js
+- mail-worker/src/i18n/zh.js
+- mail-vue/src/request/account.js
+- mail-vue/src/request/my.js
+- mail-vue/src/request/email.js
+- mail-vue/src/store/email.js
+- mail-vue/src/perm/perm.js
+- mail-vue/src/layout/aside/index.vue
+- mail-vue/src/layout/main/index.vue
+- mail-vue/src/layout/write/index.vue
+- mail-vue/src/components/tiny-editor/index.vue
+- mail-vue/src/components/email-scroll/index.vue
+- mail-vue/src/views/setting/index.vue
+- mail-vue/src/views/content/index.vue
+- mail-vue/src/views/email/index.vue
+- mail-vue/src/views/send/index.vue
+- mail-vue/src/views/star/index.vue
+- mail-vue/src/views/spam/index.vue
+- mail-vue/src/views/trash/index.vue
+- mail-vue/src/views/all-email/index.vue
+- mail-vue/src/i18n/en.js
+- mail-vue/src/i18n/vi.js
+- mail-vue/src/i18n/zh.js
+File mới:
+- mail-worker/src/service/auto-reply-service.js
+- mail-worker/test/phase4-compose.spec.js
+- mail-vue/src/views/scheduled/index.vue
+Migration mới: v3_4DB (thêm cột `account.signature`, `user.auto_reply_enabled`, `user.auto_reply_subject`, `user.auto_reply_body`, `user.auto_reply_start`, `user.auto_reply_end`, `email.send_at`, index `idx_email_scheduled_send_at`; chạy lặp idempotent).
+Key i18n mới:
+- Backend (en/vi/zh): `signatureTooLong`, `invalidDateRange`, `emptyAutoReplyBody`, `invalidScheduleTime`
+- Frontend (en/vi/zh): `scheduled`, `emailSignature`, `signatureContent`, `signaturePlaceholder`, `autoReply`, `enableAutoReply`, `autoReplyDesc`, `autoReplyDates`, `startDate`, `endDate`, `autoReplySubject`, `autoReplySubjectPlaceholder`, `autoReplyBody`, `autoReplyBodyPlaceholder`, `scheduleSend`, `inOneHour`, `tomorrowMorning`, `tomorrowAfternoon`, `pickScheduleTime`, `scheduleSendBtn`, `invalidScheduleTimeMsg`, `scheduling`, `scheduleSuccessMsg`, `cancelSchedule`, `cancelScheduleConfirm`, `cancelScheduleSuccessMsg`, `scheduledFor`, `emptyScheduledTitle`, `emptyScheduledDesc`
+Kiểm tra:
+- `esbuild` syntax check 15 file backend mới/sửa: `PHASE4_BACKEND_OK`
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 7.03s`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 3 passed (3) | Tests 37 passed (37)` (21 tests Phase 1 + 11 tests Phase 3 + 5 tests mới Phase 4: chữ ký từng tài khoản + cách ly user + giới hạn độ dài, lọc header/sender/date-window cho tự trả lời, gửi tự trả lời không trừ hạn mức & tránh vòng lặp & chống trùng 4 ngày qua KV, hẹn giờ gửi + từ chối giờ quá khứ + huỷ hẹn dọn đính kèm + cách ly user + cron gửi đúng giờ không gửi trùng).
+- Kiểm tra tĩnh: 0 ký tự `@` chưa escape trong `en/vi/zh`, 0 `v-perm` trên `<el-tooltip>`.
+Cần duyệt:
+- `mail-worker/wrangler.toml` đã thêm cron `"*/5 * * * *"` (nâng tổng số cron của worker này từ 2 lên 3: `["*/5 * * * *", "*/30 * * * *", "0 16 * * *"]`). Lưu ý: gói Cloudflare Workers Free giới hạn tối đa **5 cron triggers cho toàn tài khoản** (trên tất cả các worker). Nếu tài khoản Cloudflare đang có sẵn worker khác dùng cron và chạm ngưỡng 5, chủ dự án cần cân nhắc gộp hoặc nâng gói trước khi deploy.
+Việc chủ dự án phải tự làm: Sau khi deploy worker có `v3_4DB`, gọi `POST /api/init` (header `x-init-secret: <jwt_secret>`) để áp dụng migration mới.
+
+
+## PHASE 4 READY FOR REVIEW (round 2)
+Thời gian: 2026-12-15 15:52
+Đã làm: Sửa R1 (tự trả lời tôn trọng đầy đủ quyền gửi và công tắc gửi thư hệ thống, bỏ qua im lặng khi không đủ quyền) và N1 (trang Đã hẹn giờ cắt tiêu đề bằng dấu "…" và hiển thị giờ gửi thay vì giờ tạo).
+Chưa làm / lệch plan (lý do): Không có.
+File đã sửa:
+- mail-worker/src/service/email-service.js
+- mail-worker/src/service/auto-reply-service.js
+- mail-worker/test/phase4-compose.spec.js
+- mail-vue/src/components/email-scroll/index.vue
+- mail-vue/src/views/scheduled/index.vue
+File mới: không có
+Migration mới: không có
+Key i18n mới: không có
+Chi tiết sửa:
+- **R1:** Trong `email-service.js` (`send()`), `isAutoReply` nay chỉ bỏ qua `rateLimit.assertSendAllowed` và việc kiểm tra/tăng `sendCount`; vẫn bắt buộc kiểm tra `setting.send === CLOSE`, `roleRow.sendType === 'ban'`, `roleRow.sendType === 'internal'` (với người gửi ngoài), quyền `email:send` của role, và `hasAvailDomainPerm`. Trong `auto-reply-service.js` (`maybeSendAutoReply`), kiểm tra sẵn các điều kiện trên trước khi ghi KV chống trùng và bỏ qua im lặng (trả `false`, không ném lỗi ra luồng nhận thư).
+- **N1:** Trong `email-scroll/index.vue`, với `type === 'scheduled'` hiển thị `formatDetailDate(email.sendAt)` thay cho `fromNow(email.createTime)` ở cả cột thời gian desktop và `.phone-time` mobile; trong `views/scheduled/index.vue`, đặt `display: flex; min-width: 0; width: 100%` kèm `overflow: hidden; text-overflow: ellipsis; white-space: nowrap` cho `.scheduled-subject-text` để tiêu đề dài ở 375px hiển thị dấu "…" chuẩn xác và không bị trùng/nhầm thời gian.
+Kiểm tra:
+- `esbuild` kiểm tra cú pháp `auto-reply-service.js` & `email-service.js`: `ESBUILD_OK`
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.85s`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 3 passed (3) | Tests 38 passed (38)` (đã bổ sung test R1 cho 4 trường hợp: `setting.send = 1`, `role.sendType = 'ban'`, `role.sendType = 'internal'` chặn ngoài nhưng cho nội bộ, và role thiếu quyền `email:send`).
+Cần duyệt: giữ nguyên ghi chú cron `*/5 * * * *` từ round 1 (gói Cloudflare Free giới hạn 5 cron trên toàn tài khoản).
+Việc chủ dự án phải tự làm: gọi `POST /api/init` sau khi deploy worker có `v3_4DB`.

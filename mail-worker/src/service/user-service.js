@@ -45,6 +45,13 @@ const userService = {
 		user.role = roleRow;
 		user.type = userRow.type;
 		user.threadMode = userRow.threadMode ?? 1;
+		user.autoReply = {
+			enabled: userRow.autoReplyEnabled ?? 0,
+			subject: userRow.autoReplySubject || '',
+			body: userRow.autoReplyBody || '',
+			start: userRow.autoReplyStart || '',
+			end: userRow.autoReplyEnd || ''
+		};
 
 		if (c.env.admin === userRow.email) {
 			user.role = constant.ADMIN_ROLE
@@ -78,6 +85,46 @@ const userService = {
 		return {
 			threadMode: row?.threadMode ?? 1
 		};
+	},
+
+	async getAutoReply(c, userId) {
+		const row = await this.selectById(c, userId);
+		return {
+			enabled: row?.autoReplyEnabled ?? 0,
+			subject: row?.autoReplySubject || '',
+			body: row?.autoReplyBody || '',
+			start: row?.autoReplyStart || '',
+			end: row?.autoReplyEnd || ''
+		};
+	},
+
+	async setAutoReply(c, params, userId) {
+		const enabled = Number(params?.enabled) ? 1 : 0;
+		const subject = String(params?.subject || '').trim().slice(0, 200);
+		const body = String(params?.body || '').trim().slice(0, 4000);
+		const start = String(params?.start || '').trim();
+		const end = String(params?.end || '').trim();
+
+		const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+		if ((start && !dateRegex.test(start)) || (end && !dateRegex.test(end))) {
+			throw new BizError(t('invalidDateRange'));
+		}
+		if (start && end && start > end) {
+			throw new BizError(t('invalidDateRange'));
+		}
+		if (enabled === 1 && !body) {
+			throw new BizError(t('emptyAutoReplyBody'));
+		}
+
+		await orm(c).update(user).set({
+			autoReplyEnabled: enabled,
+			autoReplySubject: subject,
+			autoReplyBody: body,
+			autoReplyStart: start,
+			autoReplyEnd: end
+		}).where(eq(user.userId, userId)).run();
+
+		return { enabled, subject, body, start, end };
 	},
 
 	selectByEmail(c, email) {

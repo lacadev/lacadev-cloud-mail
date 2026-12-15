@@ -27,6 +27,7 @@ export const email = sqliteTable('email', {
 	isDel: integer('is_del').default(0).notNull(),
 	delTime: text('del_time'),
 	folder: text('folder').default('inbox').notNull(),
-	threadId: integer('thread_id')
+	threadId: integer('thread_id'),
+	sendAt: text('send_at')
 });
 export default email

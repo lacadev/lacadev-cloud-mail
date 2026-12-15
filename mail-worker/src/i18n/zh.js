@@ -78,6 +78,10 @@ const zh = {
 	updateEmailStatusFail: '更新邮件状态记录失败',
 	invalidAction: '无效的批量操作',
 	invalidBlockPattern: '请输入有效的邮箱地址或域名',
+	signatureTooLong: '签名不能超过 4000 个字符',
+	invalidDateRange: '日期范围无效',
+	emptyAutoReplyBody: '自动回复内容不能为空',
+	invalidScheduleTime: '定时发送时间必须晚于当前时间',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",

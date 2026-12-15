@@ -12,6 +12,14 @@ export function updatePreferences(params) {
     return http.put('/my/preferences', params);
 }
 
+export function getAutoReply() {
+    return http.get('/my/autoReply');
+}
+
+export function setAutoReply(params) {
+    return http.put('/my/autoReply', params);
+}
+
 export function blockList() {
     return http.get('/block/list');
 }

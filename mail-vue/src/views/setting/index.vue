@@ -69,7 +69,115 @@
           </div>
         </div>
 
-        <!-- Card 3: Blocked Senders -->
+        <!-- Card 3: Email Signature -->
+        <div class="settings-card">
+          <div class="card-title">{{ $t('emailSignature') }}</div>
+          <div class="card-content">
+            <div class="setting-row" v-if="signatureAccounts.length > 1">
+              <div class="row-label">{{ $t('emailAccount') }}</div>
+              <div class="row-value">
+                <el-select
+                    v-model="selectedSignatureAccountId"
+                    class="signature-account-select"
+                    @change="onSignatureAccountChange"
+                >
+                  <el-option
+                      v-for="acc in signatureAccounts"
+                      :key="acc.accountId"
+                      :label="acc.email"
+                      :value="acc.accountId"
+                  />
+                </el-select>
+              </div>
+            </div>
+            <div class="setting-row align-top">
+              <div class="row-label">{{ $t('signatureContent') }}</div>
+              <div class="row-value signature-editor-col">
+                <el-input
+                    v-model="signatureText"
+                    type="textarea"
+                    :rows="4"
+                    :maxlength="4000"
+                    :placeholder="$t('signaturePlaceholder')"
+                />
+                <div class="card-action-row">
+                  <el-button size="small" type="primary" :loading="signatureLoading" @click="saveSignature">
+                    {{ $t('save') }}
+                  </el-button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 4: Auto-Reply (Out of Office) -->
+        <div class="settings-card">
+          <div class="card-title">{{ $t('autoReply') }}</div>
+          <div class="card-content">
+            <div class="setting-row">
+              <div class="row-label">{{ $t('enableAutoReply') }}</div>
+              <div class="row-value pref-toggle-row">
+                <el-switch
+                    v-model="autoReplyForm.enabled"
+                    :active-value="1"
+                    :inactive-value="0"
+                />
+                <span class="pref-desc">{{ $t('autoReplyDesc') }}</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="row-label">{{ $t('autoReplyDates') }}</div>
+              <div class="row-value date-range-row">
+                <el-date-picker
+                    v-model="autoReplyForm.start"
+                    type="date"
+                    value-format="YYYY-MM-DD"
+                    :placeholder="$t('startDate')"
+                    clearable
+                    class="date-input"
+                />
+                <span class="date-sep">–</span>
+                <el-date-picker
+                    v-model="autoReplyForm.end"
+                    type="date"
+                    value-format="YYYY-MM-DD"
+                    :placeholder="$t('endDate')"
+                    clearable
+                    class="date-input"
+                />
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="row-label">{{ $t('autoReplySubject') }}</div>
+              <div class="row-value">
+                <el-input
+                    v-model="autoReplyForm.subject"
+                    :maxlength="200"
+                    :placeholder="$t('autoReplySubjectPlaceholder')"
+                />
+              </div>
+            </div>
+            <div class="setting-row align-top">
+              <div class="row-label">{{ $t('autoReplyBody') }}</div>
+              <div class="row-value signature-editor-col">
+                <el-input
+                    v-model="autoReplyForm.body"
+                    type="textarea"
+                    :rows="4"
+                    :maxlength="4000"
+                    :placeholder="$t('autoReplyBodyPlaceholder')"
+                />
+                <div class="card-action-row">
+                  <el-button size="small" type="primary" :loading="autoReplyLoading" @click="saveAutoReply">
+                    {{ $t('save') }}
+                  </el-button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 5: Blocked Senders -->
         <div class="settings-card">
           <div class="card-title">{{ $t('blockedSenders') }}</div>
           <div class="card-content">
@@ -122,13 +230,14 @@
 </template>
 <script setup>
 import {reactive, ref, defineOptions, onMounted, onActivated} from 'vue'
-import {resetPassword, userDelete, updatePreferences, blockList, blockAdd, blockDelete} from "@/request/my.js";
+import {resetPassword, userDelete, updatePreferences, blockList, blockAdd, blockDelete, getAutoReply, setAutoReply} from "@/request/my.js";
 import {useUserStore} from "@/store/user.js";
 import router from "@/router/index.js";
-import {accountSetName} from "@/request/account.js";
+import {accountList, accountSetName, accountSetSignature} from "@/request/account.js";
 import {useAccountStore} from "@/store/account.js";
 import {useI18n} from "vue-i18n";
 import {useSettingStore} from "@/store/setting.js";
+import {hasPerm} from "@/perm/perm.js";
 
 const { t } = useI18n()
 const accountStore = useAccountStore()
@@ -143,10 +252,109 @@ const threadModeLoading = ref(false)
 const blockedList = ref([])
 const newBlockPattern = ref('')
 const blockAddLoading = ref(false)
+const signatureAccounts = ref([])
+const selectedSignatureAccountId = ref(null)
+const signatureText = ref('')
+const signatureLoading = ref(false)
+const autoReplyLoading = ref(false)
+const autoReplyForm = reactive({
+  enabled: 0,
+  subject: '',
+  body: '',
+  start: '',
+  end: ''
+})
 
 defineOptions({
   name: 'setting'
 })
+
+async function loadSignatureAccounts() {
+  try {
+    let list = [];
+    if (hasPerm('account:query')) {
+      list = await accountList(0, 30) || [];
+    }
+    if (list.length === 0 && userStore.user.account?.accountId) {
+      list = [userStore.user.account];
+    }
+    signatureAccounts.value = list;
+    const targetId = selectedSignatureAccountId.value && list.some(a => a.accountId === selectedSignatureAccountId.value)
+      ? selectedSignatureAccountId.value
+      : (accountStore.currentAccountId && list.some(a => a.accountId === accountStore.currentAccountId)
+          ? accountStore.currentAccountId
+          : list[0]?.accountId);
+    selectedSignatureAccountId.value = targetId || null;
+    const found = list.find(a => a.accountId === targetId);
+    signatureText.value = found?.signature || '';
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function onSignatureAccountChange(accountId) {
+  const found = signatureAccounts.value.find(a => a.accountId === accountId);
+  signatureText.value = found?.signature || '';
+}
+
+async function saveSignature() {
+  if (!selectedSignatureAccountId.value) return;
+  signatureLoading.value = true;
+  try {
+    await accountSetSignature(selectedSignatureAccountId.value, signatureText.value);
+    const found = signatureAccounts.value.find(a => a.accountId === selectedSignatureAccountId.value);
+    if (found) found.signature = signatureText.value;
+    if (userStore.user.account?.accountId === selectedSignatureAccountId.value) {
+      userStore.user.account.signature = signatureText.value;
+    }
+    if (accountStore.currentAccount?.accountId === selectedSignatureAccountId.value) {
+      accountStore.currentAccount.signature = signatureText.value;
+    }
+    ElMessage({
+      message: t('saveSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+  } finally {
+    signatureLoading.value = false;
+  }
+}
+
+async function loadAutoReply() {
+  try {
+    const data = await getAutoReply();
+    if (data) {
+      autoReplyForm.enabled = data.enabled ?? 0;
+      autoReplyForm.subject = data.subject || '';
+      autoReplyForm.body = data.body || '';
+      autoReplyForm.start = data.start || '';
+      autoReplyForm.end = data.end || '';
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function saveAutoReply() {
+  autoReplyLoading.value = true;
+  try {
+    const saved = await setAutoReply({
+      enabled: autoReplyForm.enabled,
+      subject: autoReplyForm.subject,
+      body: autoReplyForm.body,
+      start: autoReplyForm.start || '',
+      end: autoReplyForm.end || ''
+    });
+    userStore.user.autoReply = saved;
+    ElMessage({
+      message: t('saveSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+  } finally {
+    autoReplyLoading.value = false;
+  }
+}
 
 async function loadBlockList() {
   try {
@@ -159,11 +367,15 @@ async function loadBlockList() {
 onMounted(() => {
   threadMode.value = userStore.user.threadMode ?? 1
   loadBlockList()
+  loadSignatureAccounts()
+  loadAutoReply()
 })
 
 onActivated(() => {
   threadMode.value = userStore.user.threadMode ?? 1
   loadBlockList()
+  loadSignatureAccounts()
+  loadAutoReply()
 })
 
 async function changeThreadMode(val) {
@@ -388,10 +600,22 @@ function submitPwd() {
   gap: 16px;
   min-height: 32px;
 
+  &.align-top {
+    align-items: flex-start;
+
+    .row-label {
+      padding-top: 6px;
+    }
+  }
+
   @media (max-width: 640px) {
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
+
+    &.align-top .row-label {
+      padding-top: 0;
+    }
   }
 }
 
@@ -499,6 +723,37 @@ function submitPwd() {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+.signature-account-select {
+  width: min(280px, 100%);
+}
+
+.signature-editor-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card-action-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.date-range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  .date-input {
+    width: 160px;
+    max-width: 100%;
+  }
+
+  .date-sep {
+    color: var(--el-text-color-secondary);
+  }
 }
 
 .danger-card {
