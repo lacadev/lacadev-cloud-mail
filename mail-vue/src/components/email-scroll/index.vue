@@ -1,6 +1,6 @@
 <template>
   <div class="email-container" :class="{ 'has-selection': hasSelection }">
-    <div class="header-actions">
+    <div class="header-actions" :class="{ 'is-selecting': hasSelection }">
       <el-checkbox
           v-model="checkAll"
           :indeterminate="isIndeterminate"
@@ -9,33 +9,95 @@
       >
       </el-checkbox>
       <div class="header-left" :style="'padding-left:' + actionLeft">
+        <template v-if="hasSelection">
+          <span class="selected-count">{{ $t('selectedCount', { count: checkedEmailCount }) }}</span>
+          <el-tooltip :content="$t('deselectAll')" placement="bottom" :show-after="300">
+            <button type="button" class="icon-btn" :aria-label="$t('deselectAll')" @click="clearSelection">
+              <Icon icon="mdi:close" width="17" height="17" />
+            </button>
+          </el-tooltip>
 
-        <slot name="first"></slot>
-        <el-tooltip :content="$t('refresh')" placement="bottom" :show-after="300">
-          <button type="button" class="icon-btn reload" :aria-label="$t('refresh')" @click="refresh">
-            <Icon icon="ion:reload" width="17" height="17" />
-          </button>
-        </el-tooltip>
-        <el-tooltip
-            v-if="getSelectedMailsIds().length > 0 && hasPerm('email:delete')"
-            :content="$t('delete')"
-            placement="bottom"
-            :show-after="300"
-        >
-          <button type="button" class="icon-btn delete" :aria-label="$t('delete')" @click="handleDelete">
-            <Icon icon="uiw:delete" width="16" height="16" />
-          </button>
-        </el-tooltip>
-        <el-tooltip
-            v-if="getSelectedMailsIds().length > 0 && showUnread && hasPerm('email:delete')"
-            :content="$t('markAsRead')"
-            placement="bottom"
-            :show-after="300"
-        >
-          <button type="button" class="icon-btn delete" :aria-label="$t('markAsRead')" @click="handleRead">
-            <Icon icon="fluent:mail-read-20-regular" width="20" height="20" />
-          </button>
-        </el-tooltip>
+          <slot name="selection-actions" :selected-ids="getSelectedMailsIds()" :clear-selection="clearSelection">
+            <template v-if="allowBatch">
+              <el-tooltip v-if="showUnread" :content="$t('markAsRead')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('markAsRead')" @click="handleBatchAction('read')">
+                  <Icon icon="fluent:mail-read-20-regular" width="20" height="20" />
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="showUnread" :content="$t('markAsUnread')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('markAsUnread')" @click="handleBatchAction('unread')">
+                  <Icon icon="fluent:mail-unread-20-regular" width="20" height="20" />
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="showStar && allowStar" :content="$t('star')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('star')" @click="handleBatchAction('star')">
+                  <Icon icon="solar:star-line-duotone" width="18" height="18" />
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="showStar" :content="$t('unstar')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('unstar')" @click="handleBatchAction('unstar')">
+                  <Icon icon="mdi:star-off-outline" width="18" height="18" />
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="allowSpam" :content="$t('reportSpam')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('reportSpam')" @click="emitMarkSpam(getSelectedMailsIds())">
+                  <Icon icon="mdi:alert-octagon-outline" width="18" height="18" />
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="!hideDefaultDelete && hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn delete" :aria-label="$t('delete')" @click="handleDelete">
+                  <Icon icon="uiw:delete" width="16" height="16" />
+                </button>
+              </el-tooltip>
+            </template>
+            <template v-else>
+              <el-tooltip
+                  v-if="!hideDefaultDelete && canDeleteRow"
+                  :content="$t('delete')"
+                  placement="bottom"
+                  :show-after="300"
+              >
+                <button type="button" class="icon-btn delete" :aria-label="$t('delete')" @click="handleDelete">
+                  <Icon icon="uiw:delete" width="16" height="16" />
+                </button>
+              </el-tooltip>
+              <el-tooltip
+                  v-if="showUnread && hasPerm('email:delete')"
+                  :content="$t('markAsRead')"
+                  placement="bottom"
+                  :show-after="300"
+              >
+                <button type="button" class="icon-btn delete" :aria-label="$t('markAsRead')" @click="handleRead">
+                  <Icon icon="fluent:mail-read-20-regular" width="20" height="20" />
+                </button>
+              </el-tooltip>
+            </template>
+          </slot>
+        </template>
+
+        <template v-else>
+          <slot name="first"></slot>
+          <el-tooltip :content="$t('refresh')" placement="bottom" :show-after="300">
+            <button type="button" class="icon-btn reload" :aria-label="$t('refresh')" @click="refresh">
+              <Icon icon="ion:reload" width="17" height="17" />
+            </button>
+          </el-tooltip>
+          <div v-if="searchable" class="search-wrap">
+            <el-input
+                v-model="searchInput"
+                class="search-input"
+                size="small"
+                clearable
+                :placeholder="$t('searchPlaceholder')"
+                @clear="clearSearch"
+                @keydown.esc="clearSearch"
+            >
+              <template #prefix>
+                <Icon icon="iconoir:search" width="15" height="15" />
+              </template>
+            </el-input>
+          </div>
+        </template>
       </div>
 
       <div class="header-right">
@@ -47,6 +109,8 @@
         </el-tooltip>
       </div>
     </div>
+
+    <slot name="banner"></slot>
 
     <div ref="scroll" class="scroll">
       <UseVirtualList ref="scrollbarRef"
@@ -105,8 +169,19 @@
                   </div>
                   <div v-else></div>
                   <span class="name">
-                    <span>
-                      <slot name="name" :email="item"> {{ item.name }}</slot>
+                    <span class="name-inner">
+                      <span class="name-text">
+                        <slot name="name" :email="item">
+                          <template v-if="activeSearchQuery">
+                            <template v-for="(seg, idx) in highlightSegments(item.name, activeSearchQuery)" :key="idx">
+                              <mark v-if="seg.match" class="search-mark">{{ seg.text }}</mark>
+                              <template v-else>{{ seg.text }}</template>
+                            </template>
+                          </template>
+                          <template v-else>{{ item.name }}</template>
+                        </slot>
+                      </span>
+                      <span v-if="item.threadCount > 1" class="thread-count-badge">{{ item.threadCount }}</span>
                     </span>
                     <span>
                       <Icon v-if="item.isStar" icon="fluent-color:star-16" width="16" height="16"/>
@@ -120,11 +195,25 @@
                       <span v-if="item.code" class="code-tag" @click.stop="copyCode(item.code)">[{{ t('codeLabel') }}{{ item.code }}]</span>
                       <span class="subject-text">
                         <slot name="subject" :email="item" >
-                          {{ item.subject || '\u200B' }}
+                          <template v-if="activeSearchQuery">
+                            <template v-for="(seg, idx) in highlightSegments(item.subject || '', activeSearchQuery)" :key="idx">
+                              <mark v-if="seg.match" class="search-mark">{{ seg.text }}</mark>
+                              <template v-else>{{ seg.text }}</template>
+                            </template>
+                          </template>
+                          <template v-else>{{ item.subject || '\u200B' }}</template>
                         </slot>
                       </span>
                     </span>
-                    <span class="email-content">{{ item.formatText || '\u200B' }}</span>
+                    <span class="email-content">
+                      <template v-if="activeSearchQuery">
+                        <template v-for="(seg, idx) in highlightSegments(item.formatText || '', activeSearchQuery)" :key="idx">
+                          <mark v-if="seg.match" class="search-mark">{{ seg.text }}</mark>
+                          <template v-else>{{ seg.text }}</template>
+                        </template>
+                      </template>
+                      <template v-else>{{ item.formatText || '\u200B' }}</template>
+                    </span>
                   </div>
                   <div class="user-info" v-if="showUserInfo">
                     <div class="user">
@@ -145,53 +234,99 @@
               <div class="email-right" :style="showUserInfo ? 'align-self: start;':''">
                 <span class="email-time">{{ item.formatCreateTime }}</span>
                 <div class="row-quick-actions" @click.stop>
-                  <el-tooltip
-                      v-if="showStar && (allowStar || item.isStar)"
-                      :content="item.isStar ? $t('unstar') : $t('star')"
-                      placement="top"
-                      :show-after="300"
-                  >
-                    <button
-                        type="button"
-                        class="icon-btn"
-                        :aria-label="item.isStar ? $t('unstar') : $t('star')"
-                        @click="starChange(item)"
+                  <template v-if="props.type === 'trash'">
+                    <el-tooltip :content="$t('restore')" placement="top" :show-after="300">
+                      <button
+                          type="button"
+                          class="icon-btn"
+                          :aria-label="$t('restore')"
+                          @click="emit('restore-row', [item.emailId])"
+                      >
+                        <Icon icon="mdi:restore" width="18" height="18"/>
+                      </button>
+                    </el-tooltip>
+                    <el-tooltip v-if="hasPerm('email:delete')" :content="$t('permanentDelete')" placement="top" :show-after="300">
+                      <button
+                          type="button"
+                          class="icon-btn"
+                          :aria-label="$t('permanentDelete')"
+                          @click="emit('permanent-delete-row', [item.emailId])"
+                      >
+                        <Icon icon="uiw:delete" width="15" height="15"/>
+                      </button>
+                    </el-tooltip>
+                  </template>
+                  <template v-else-if="props.type === 'spam'">
+                    <el-tooltip :content="$t('notSpam')" placement="top" :show-after="300">
+                      <button
+                          type="button"
+                          class="icon-btn"
+                          :aria-label="$t('notSpam')"
+                          @click="emit('not-spam-row', [item.emailId])"
+                      >
+                        <Icon icon="mdi:shield-check-outline" width="18" height="18"/>
+                      </button>
+                    </el-tooltip>
+                    <el-tooltip v-if="canDeleteRow" :content="$t('delete')" placement="top" :show-after="300">
+                      <button
+                          type="button"
+                          class="icon-btn"
+                          :aria-label="$t('delete')"
+                          @click="quickDelete(item)"
+                      >
+                        <Icon icon="uiw:delete" width="15" height="15"/>
+                      </button>
+                    </el-tooltip>
+                  </template>
+                  <template v-else>
+                    <el-tooltip
+                        v-if="showStar && (allowStar || item.isStar)"
+                        :content="item.isStar ? $t('unstar') : $t('star')"
+                        placement="top"
+                        :show-after="300"
                     >
-                      <Icon v-if="item.isStar" icon="fluent-color:star-16" width="18" height="18"/>
-                      <Icon v-else icon="solar:star-line-duotone" width="17" height="17"/>
-                    </button>
-                  </el-tooltip>
-                  <el-tooltip
-                      v-if="showUnread && (item.unread === EmailUnreadEnum.UNREAD || props.emailUnread)"
-                      :content="item.unread === EmailUnreadEnum.UNREAD ? $t('markAsRead') : $t('markAsUnread')"
-                      placement="top"
-                      :show-after="300"
-                  >
-                    <button
-                        type="button"
-                        class="icon-btn"
-                        :aria-label="item.unread === EmailUnreadEnum.UNREAD ? $t('markAsRead') : $t('markAsUnread')"
-                        @click="toggleRowRead(item)"
+                      <button
+                          type="button"
+                          class="icon-btn"
+                          :aria-label="item.isStar ? $t('unstar') : $t('star')"
+                          @click="starChange(item)"
+                      >
+                        <Icon v-if="item.isStar" icon="fluent-color:star-16" width="18" height="18"/>
+                        <Icon v-else icon="solar:star-line-duotone" width="17" height="17"/>
+                      </button>
+                    </el-tooltip>
+                    <el-tooltip
+                        v-if="showUnread && (item.unread === EmailUnreadEnum.UNREAD || props.emailUnread || props.allowBatch)"
+                        :content="item.unread === EmailUnreadEnum.UNREAD ? $t('markAsRead') : $t('markAsUnread')"
+                        placement="top"
+                        :show-after="300"
                     >
-                      <Icon v-if="item.unread === EmailUnreadEnum.UNREAD" icon="fluent:mail-read-20-regular" width="19" height="19"/>
-                      <Icon v-else icon="fluent:mail-unread-20-regular" width="19" height="19"/>
-                    </button>
-                  </el-tooltip>
-                  <el-tooltip
-                      v-if="canDeleteRow"
-                      :content="$t('delete')"
-                      placement="top"
-                      :show-after="300"
-                  >
-                    <button
-                        type="button"
-                        class="icon-btn"
-                        :aria-label="$t('delete')"
-                        @click="quickDelete(item)"
+                      <button
+                          type="button"
+                          class="icon-btn"
+                          :aria-label="item.unread === EmailUnreadEnum.UNREAD ? $t('markAsRead') : $t('markAsUnread')"
+                          @click="toggleRowRead(item)"
+                      >
+                        <Icon v-if="item.unread === EmailUnreadEnum.UNREAD" icon="fluent:mail-read-20-regular" width="19" height="19"/>
+                        <Icon v-else icon="fluent:mail-unread-20-regular" width="19" height="19"/>
+                      </button>
+                    </el-tooltip>
+                    <el-tooltip
+                        v-if="canDeleteRow"
+                        :content="$t('delete')"
+                        placement="top"
+                        :show-after="300"
                     >
-                      <Icon icon="uiw:delete" width="15" height="15"/>
-                    </button>
-                  </el-tooltip>
+                      <button
+                          type="button"
+                          class="icon-btn"
+                          :aria-label="$t('delete')"
+                          @click="quickDelete(item)"
+                      >
+                        <Icon icon="uiw:delete" width="15" height="15"/>
+                      </button>
+                    </el-tooltip>
+                  </template>
                 </div>
               </div>
             </div>
@@ -215,7 +350,11 @@
                        :showUserInfo="showUserInfo"
                        :type="type"/>
       <div class="empty" v-if="noLoading && emailList.length === 0 && !loading && !(firstLoad && showFirstLoading)">
-        <EmptyState :icon="emptyIcon" :title="emptyTitleText" :description="emptyDescText" />
+        <EmptyState
+            :icon="activeSearchQuery ? 'iconoir:search' : emptyIcon"
+            :title="activeSearchQuery ? $t('noSearchResults') : emptyTitleText"
+            :description="activeSearchQuery ? $t('noSearchResultsDesc') : emptyDescText"
+        />
       </div>
     </div>
     <el-dropdown
@@ -240,11 +379,19 @@
               </div>
             </template>
           </el-dropdown-item>
-          <el-dropdown-item v-if="['email'].includes(props.type)" @click="emailRead(rightClickEmail.emailId)" >
+          <el-dropdown-item v-if="['email'].includes(props.type) && rightClickEmail.unread === EmailUnreadEnum.UNREAD" @click="emailRead(rightClickEmail.emailId)" >
             <template #default>
               <div class="right-dropdown-item">
                 <Icon icon="fluent:mail-read-20-regular" width="20" height="20" />
                 <span>{{t('markAsRead')}}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="['email'].includes(props.type) && rightClickEmail.unread !== EmailUnreadEnum.UNREAD && (props.emailUnread || props.allowBatch)" @click="toggleRowRead(rightClickEmail)" >
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="fluent:mail-unread-20-regular" width="20" height="20" />
+                <span>{{t('markAsUnread')}}</span>
               </div>
             </template>
           </el-dropdown-item>
@@ -268,7 +415,39 @@
             <template #default>
               <div class="right-dropdown-item">
                 <Icon icon="solar:star-line-duotone" width="19" height="19"/>
-                <span>{{t('star')}}</span>
+                <span>{{ rightClickEmail.isStar ? t('unstar') : t('star') }}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="allowSpam && props.type === 'email'" @click="emitMarkSpam([rightClickEmail.emailId])">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="mdi:alert-octagon-outline" width="19" height="19"/>
+                <span>{{t('reportSpam')}}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="props.type === 'spam'" @click="emit('not-spam-row', [rightClickEmail.emailId])">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="mdi:shield-check-outline" width="19" height="19"/>
+                <span>{{t('notSpam')}}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="props.type === 'trash'" @click="emit('restore-row', [rightClickEmail.emailId])">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="mdi:restore" width="19" height="19"/>
+                <span>{{t('restore')}}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="props.type === 'trash' && hasPerm('email:delete')" @click="emit('permanent-delete-row', [rightClickEmail.emailId])">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="uiw:delete" width="16" height="20" style="margin-left: 1px;margin-right: 3px" />
+                <span>{{t('permanentDelete')}}</span>
               </div>
             </template>
           </el-dropdown-item>
@@ -296,7 +475,7 @@
               </div>
             </template>
           </el-dropdown-item>
-          <el-dropdown-item @click="rightDelete(rightClickEmail.emailId)">
+          <el-dropdown-item v-if="props.type !== 'trash' && canDeleteRow" @click="rightDelete(rightClickEmail.emailId)">
             <template #default>
               <div class="right-dropdown-item">
                 <Icon icon="uiw:delete" width="16" height="20" style="margin-left: 1px;margin-right: 3px" />
@@ -323,6 +502,7 @@ import {sleep} from "@/utils/time-utils.js"
 import {fromNow} from "@/utils/day.js";
 import {useI18n} from "vue-i18n";
 import {EmailUnreadEnum} from "@/enums/email-enum.js";
+import {emailBatch} from "@/request/email.js";
 import { UseVirtualList } from '@vueuse/components'
 import { useScroll } from '@vueuse/core'
 
@@ -386,10 +566,31 @@ const props = defineProps({
   emptyDescription: {
     type: String,
     default: ''
+  },
+  allowBatch: {
+    type: Boolean,
+    default: false
+  },
+  allowSpam: {
+    type: Boolean,
+    default: false
+  },
+  searchable: {
+    type: Boolean,
+    default: false
+  },
+  searchFn: Function,
+  hideDefaultDelete: {
+    type: Boolean,
+    default: false
+  },
+  threadMode: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['jump', 'refresh-before', 'delete-draft', 'right-search'])
+const emit = defineEmits(['jump', 'refresh-before', 'delete-draft', 'right-search', 'mark-spam', 'restore-row', 'permanent-delete-row', 'not-spam-row'])
 const {t} = useI18n()
 const settingStore = useSettingStore()
 const uiStore = useUiStore();
@@ -420,6 +621,11 @@ const dropdownShow = ref(false);
 const rightClickEmail = ref({});
 const checkedEmailCount = ref(0);
 const hasSelection = computed(() => checkedEmailCount.value > 0);
+const searchInput = ref('');
+const activeSearchQuery = ref('');
+const searchNextCursor = ref(0);
+let searchDebounceTimer = null;
+const effectiveThreadMode = computed(() => props.threadMode && !activeSearchQuery.value);
 const canDeleteRow = computed(() => props.type === 'draft' || hasPerm('email:delete') || (props.type === 'all-email' && hasPerm('all-email:delete')));
 const emptyTitleText = computed(() => props.emptyTitle || t('noMessagesFound'));
 const emptyDescText = computed(() => {
@@ -450,6 +656,8 @@ defineExpose({
   deleteEmail,
   addItem,
   handleList,
+  clearSelection,
+  clearSearch,
   emailList,
   firstLoad,
   latestEmail,
@@ -488,8 +696,114 @@ onUnmounted(() => {
   window.removeEventListener('resize', handleResize);
   window.removeEventListener('wheel', handleWheel);
   clearTimeout(longPressTimer);
+  clearTimeout(searchDebounceTimer);
   clearInterval(timer)
 })
+
+watch(searchInput, (val) => {
+  clearTimeout(searchDebounceTimer);
+  const trimmed = String(val || '').trim();
+  if (!trimmed && !activeSearchQuery.value) {
+    return;
+  }
+  searchDebounceTimer = setTimeout(() => {
+    if (trimmed !== activeSearchQuery.value) {
+      activeSearchQuery.value = trimmed;
+      searchNextCursor.value = 0;
+      refreshList();
+    }
+  }, 300);
+});
+
+function clearSearch() {
+  clearTimeout(searchDebounceTimer);
+  searchInput.value = '';
+  if (activeSearchQuery.value) {
+    activeSearchQuery.value = '';
+    searchNextCursor.value = 0;
+    refreshList();
+  }
+}
+
+function clearSelection() {
+  emailList.forEach(item => {
+    item.checked = false;
+  });
+  checkAll.value = false;
+  isIndeterminate.value = false;
+  checkedEmailCount.value = 0;
+}
+
+function emitMarkSpam(ids) {
+  if (!ids || ids.length === 0) return;
+  emit('mark-spam', ids, effectiveThreadMode.value);
+}
+
+function highlightSegments(text, query) {
+  const str = String(text || '');
+  if (!str || !query) {
+    return [{ text: str, match: false }];
+  }
+  const tokens = query
+    .trim()
+    .split(/\s+/)
+    .map(tok => tok.replace(/"/g, '').trim())
+    .filter(Boolean)
+    .map(tok => tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (tokens.length === 0) {
+    return [{ text: str, match: false }];
+  }
+  const regex = new RegExp(`(${tokens.join('|')})`, 'gi');
+  const parts = str.split(regex);
+  return parts
+    .filter(part => part.length > 0)
+    .map(part => {
+      regex.lastIndex = 0;
+      return {
+        text: part,
+        match: regex.test(part)
+      };
+    });
+}
+
+async function handleBatchAction(action) {
+  const ids = getSelectedMailsIds();
+  if (ids.length === 0) return;
+  const expand = effectiveThreadMode.value && !['star', 'unstar'].includes(action);
+  try {
+    await emailBatch(ids, action, expand);
+    if (action === 'read') {
+      ids.forEach(id => {
+        const row = emailList.find(e => e.emailId === id);
+        if (row) row.unread = EmailUnreadEnum.READ;
+      });
+    } else if (action === 'unread') {
+      ids.forEach(id => {
+        const row = emailList.find(e => e.emailId === id);
+        if (row) row.unread = EmailUnreadEnum.UNREAD;
+      });
+    } else if (action === 'star') {
+      ids.forEach(id => {
+        const row = emailList.find(e => e.emailId === id);
+        if (row) {
+          row.isStar = 1;
+          props.starSuccess?.(row);
+        }
+      });
+    } else if (action === 'unstar') {
+      ids.forEach(id => {
+        const row = emailList.find(e => e.emailId === id);
+        if (row) {
+          row.isStar = 0;
+          props.cancelSuccess?.(row);
+        }
+      });
+    }
+    clearSelection();
+  } catch (e) {
+    console.error(e);
+  }
+}
 
 getEmailList()
 
@@ -618,8 +932,12 @@ function toggleRowRead(item) {
   if (item.unread === EmailUnreadEnum.UNREAD) {
     emailRead(item.emailId);
   } else if (props.emailUnread) {
-    props.emailUnread([item.emailId]);
+    props.emailUnread([item.emailId], effectiveThreadMode.value);
     item.unread = EmailUnreadEnum.UNREAD;
+  } else if (props.allowBatch) {
+    emailBatch([item.emailId], 'unread', effectiveThreadMode.value).then(() => {
+      item.unread = EmailUnreadEnum.UNREAD;
+    }).catch(console.error);
   }
 }
 
@@ -760,12 +1078,12 @@ function changeAccountShow() {
 
 const handleRead = () => {
   const emailIds = getSelectedMailsIds();
-  props.emailRead(emailIds);
+  props.emailRead(emailIds, effectiveThreadMode.value);
   localRead(emailIds);
 }
 
 function emailRead(emailId) {
-  props.emailRead([emailId])
+  props.emailRead([emailId], effectiveThreadMode.value)
   localRead([emailId]);
 }
 
@@ -798,13 +1116,14 @@ function rightDelete(emailId) {
     })
     return;
   }
-  props.emailDelete([emailId]).then(() => {
+  props.emailDelete([emailId], effectiveThreadMode.value).then(() => {
     ElMessage({
       message: t('delSuccessMsg'),
       type: 'success',
       plain: true
     })
     emailStore.deleteIds = [emailId];
+    emailStore.trashScroll?.refreshList?.();
   })
 }
 
@@ -844,13 +1163,18 @@ function handleDelete() {
     }
 
     const emailIds = getSelectedMailsIds();
-    props.emailDelete(emailIds).then(() => {
+    const delPromise = props.allowBatch
+      ? emailBatch(emailIds, 'delete', effectiveThreadMode.value)
+      : props.emailDelete(emailIds, effectiveThreadMode.value);
+    delPromise.then(() => {
       ElMessage({
         message: t('delSuccessMsg'),
         type: 'success',
         plain: true
       })
+      clearSelection();
       emailStore.deleteIds = emailIds;
+      emailStore.trashScroll?.refreshList?.();
     })
   })
 }
@@ -986,7 +1310,16 @@ function getEmailList(refresh = false) {
   }
   let start = Date.now();
 
-  props.getEmailList(emailId, queryParam.size).then(async data => {
+  const isSearching = Boolean(activeSearchQuery.value && props.searchFn);
+  if (refresh) {
+    searchNextCursor.value = 0;
+  }
+
+  const fetchPromise = isSearching
+    ? props.searchFn(activeSearchQuery.value, refresh ? 0 : searchNextCursor.value, queryParam.size)
+    : props.getEmailList(emailId, queryParam.size);
+
+  fetchPromise.then(async data => {
     let end = Date.now();
     let duration = end - start;
     if (duration < 300 && !emailId) {
@@ -994,7 +1327,7 @@ function getEmailList(refresh = false) {
     }
     firstLoad.value = false
 
-    let list = data.list.map(item => ({
+    let list = (data.list || []).map(item => ({
       ...item,
       checked: false
     }));
@@ -1004,14 +1337,23 @@ function getEmailList(refresh = false) {
       emailList.length = 0
     }
 
-    latestEmail.value = data.latestEmail
+    if (!isSearching) {
+      latestEmail.value = data.latestEmail
+    } else {
+      searchNextCursor.value = data.nextCursor || 0;
+    }
 
     handleList(list);
     emailList.push(...list);
     if (refresh) scrollbarRef.value?.setScrollTop(0);
 
-    noLoading.value = data.list.length < queryParam.size;
-    followLoading.value = data.list.length >= queryParam.size;
+    if (isSearching) {
+      noLoading.value = !data.nextCursor;
+      followLoading.value = Boolean(data.nextCursor);
+    } else {
+      noLoading.value = (data.list || []).length < queryParam.size;
+      followLoading.value = (data.list || []).length >= queryParam.size;
+    }
 
     total.value = data.total;
   }).finally(() => {
@@ -1065,8 +1407,8 @@ function loadData() {
 <style lang="scss" scoped>
 
 .email-container {
-  display: grid;
-  grid-template-rows: auto 1fr;
+  display: flex;
+  flex-direction: column;
   padding: 0;
   font-size: 14px;
   color: var(--el-text-color-primary);
@@ -1076,7 +1418,8 @@ function loadData() {
 
 .scroll {
   margin: 0;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 
   .virtual {
@@ -1330,10 +1673,35 @@ function loadData() {
           }
         }
 
-        > span:first-child {
+        .name-inner {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          min-width: 0;
+          overflow: hidden;
+        }
+
+        .name-text {
           overflow: hidden;
           white-space: nowrap;
           text-overflow: ellipsis;
+          min-width: 0;
+        }
+
+        .thread-count-badge {
+          flex-shrink: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 18px;
+          height: 18px;
+          padding: 0 5px;
+          border-radius: 9px;
+          font-size: 11px;
+          font-weight: 600;
+          line-height: 1;
+          background: var(--el-fill-color-dark);
+          color: var(--el-text-color-secondary);
         }
 
         .name-skeleton {
@@ -1536,6 +1904,32 @@ function loadData() {
   min-height: 44px;
   box-shadow: var(--header-actions-border);
 
+  &.is-selecting {
+    background: var(--el-fill-color-light);
+  }
+
+  .selected-count {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+    white-space: nowrap;
+    margin-right: 2px;
+  }
+
+  .search-wrap {
+    flex: 1;
+    min-width: 0;
+    max-width: 300px;
+    margin-left: 4px;
+    @media (max-width: 640px) {
+      max-width: 100%;
+    }
+  }
+
+  .search-input {
+    width: 100%;
+  }
+
   .header-left {
     display: flex;
     flex-wrap: wrap;
@@ -1544,6 +1938,7 @@ function loadData() {
     column-gap: 6px;
     row-gap: 6px;
     padding-left: 2px;
+    min-width: 0;
     color: var(--el-text-color-primary);
   }
 
@@ -1593,6 +1988,13 @@ function loadData() {
 :deep(.el-dropdown-menu__item) {
   padding-right: 14px;
   padding-left: 14px;
+}
+
+.search-mark {
+  background: var(--el-color-warning-light-7);
+  color: var(--el-text-color-primary);
+  padding: 0 2px;
+  border-radius: 2px;
 }
 
 .unread {

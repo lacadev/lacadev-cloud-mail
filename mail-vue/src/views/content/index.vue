@@ -6,49 +6,171 @@
           <Icon icon="material-symbols-light:arrow-back-ios-new" width="18" height="18" />
         </button>
       </el-tooltip>
-      <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="300">
-        <button type="button" class="icon-btn" :aria-label="$t('delete')" @click="handleDelete">
-          <Icon icon="uiw:delete" width="16" height="16" />
-        </button>
-      </el-tooltip>
-      <el-tooltip v-if="emailStore.contentData.showStar" :content="email.isStar ? $t('unstar') : $t('star')" placement="bottom" :show-after="300">
-        <button type="button" class="icon-btn star" :aria-label="email.isStar ? $t('unstar') : $t('star')" @click="changeStar">
-          <Icon v-if="email.isStar" icon="fluent-color:star-16" width="19" height="19"/>
-          <Icon v-else icon="solar:star-line-duotone" width="18" height="18"/>
-        </button>
-      </el-tooltip>
-      <el-tooltip v-if="emailStore.contentData.showReply && hasPerm('email:send')" :content="$t('reply')" placement="bottom" :show-after="300">
-        <button type="button" class="icon-btn" :aria-label="$t('reply')" @click="openReply">
-          <Icon icon="la:reply" width="20" height="20" />
-        </button>
-      </el-tooltip>
-      <el-tooltip v-if="emailStore.contentData.showReply && canReplyAll && hasPerm('email:send')" :content="$t('replyAll')" placement="bottom" :show-after="300">
-        <button type="button" class="icon-btn" :aria-label="$t('replyAll')" @click="openReplyAll">
-          <Icon icon="material-symbols:reply-all-rounded" width="20" height="20" />
-        </button>
-      </el-tooltip>
-      <el-tooltip v-if="emailStore.contentData.showReply && hasPerm('email:send')" :content="$t('forward')" placement="bottom" :show-after="300">
-        <button type="button" class="icon-btn" :aria-label="$t('forward')" @click="openForward">
-          <Icon icon="iconoir:arrow-up-right" width="19" height="19" />
-        </button>
-      </el-tooltip>
+
+      <template v-if="isTrash">
+        <el-tooltip :content="$t('restore')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('restore')" @click="handleRestore">
+            <Icon icon="mdi:restore" width="19" height="19" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="hasPerm('email:delete')" :content="$t('permanentDelete')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('permanentDelete')" @click="handlePermanentDelete">
+            <Icon icon="uiw:delete" width="16" height="16" />
+          </button>
+        </el-tooltip>
+      </template>
+
+      <template v-else-if="isSpam">
+        <el-tooltip :content="$t('notSpam')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('notSpam')" @click="handleNotSpam">
+            <Icon icon="mdi:shield-check-outline" width="19" height="19" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('delete')" @click="handleDelete">
+            <Icon icon="uiw:delete" width="16" height="16" />
+          </button>
+        </el-tooltip>
+      </template>
+
+      <template v-else>
+        <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('delete')" @click="handleDelete">
+            <Icon icon="uiw:delete" width="16" height="16" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="emailStore.contentData.showSpam" :content="$t('reportSpam')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('reportSpam')" @click="handleReportSpam">
+            <Icon icon="mdi:alert-octagon-outline" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="emailStore.contentData.showStar" :content="activeEmail.isStar ? $t('unstar') : $t('star')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn star" :aria-label="activeEmail.isStar ? $t('unstar') : $t('star')" @click="changeStar">
+            <Icon v-if="activeEmail.isStar" icon="fluent-color:star-16" width="19" height="19"/>
+            <Icon v-else icon="solar:star-line-duotone" width="18" height="18"/>
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="emailStore.contentData.showReply && hasPerm('email:send')" :content="$t('reply')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('reply')" @click="openReply(activeEmail)">
+            <Icon icon="la:reply" width="20" height="20" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="emailStore.contentData.showReply && canReplyAll && hasPerm('email:send')" :content="$t('replyAll')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('replyAll')" @click="openReplyAll(activeEmail)">
+            <Icon icon="material-symbols:reply-all-rounded" width="20" height="20" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="emailStore.contentData.showReply && hasPerm('email:send')" :content="$t('forward')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('forward')" @click="openForward(activeEmail)">
+            <Icon icon="iconoir:arrow-up-right" width="19" height="19" />
+          </button>
+        </el-tooltip>
+      </template>
     </div>
     <div></div>
     <el-scrollbar class="scrollbar">
       <div class="container">
-        <div class="email-title">
-          {{ email.subject }}
+        <div class="email-title-row">
+          <div class="email-title">{{ email.subject }}</div>
+          <span v-if="threadMessages.length > 1" class="thread-pill">
+            {{ $t('threadMessageCount', { count: threadMessages.length }) }}
+          </span>
         </div>
-        <div class="content">
+
+        <!-- Thread Conversation View -->
+        <div v-if="threadMessages.length > 1" class="thread-list">
+          <div
+              v-for="msg in threadMessages"
+              :key="msg.emailId"
+              class="thread-card"
+              :class="{ 'is-collapsed': !isExpanded(msg.emailId) }"
+          >
+            <div class="thread-card-header" @click="toggleExpand(msg.emailId)">
+              <div class="thread-header-main">
+                <span class="thread-sender">{{ msg.name || msg.sendEmail }}</span>
+                <span v-if="!isExpanded(msg.emailId)" class="thread-preview">{{ getSnippet(msg) }}</span>
+              </div>
+              <div class="thread-header-right">
+                <span class="thread-date">{{ formatDetailDate(msg.createTime) }}</span>
+                <Icon
+                    :icon="isExpanded(msg.emailId) ? 'mdi:chevron-up' : 'mdi:chevron-down'"
+                    width="18"
+                    height="18"
+                    class="thread-chevron"
+                />
+              </div>
+            </div>
+
+            <div v-if="isExpanded(msg.emailId)" class="thread-card-body">
+              <div class="content">
+                <div class="email-info">
+                  <div>
+                    <div class="send"><span class="send-source">{{$t('from')}}</span>
+                      <div class="send-name">
+                        <span class="send-name-title">{{ msg.name }}</span>
+                        <span>&lt;{{ msg.sendEmail }}&gt;</span>
+                      </div>
+                    </div>
+                    <div class="receive"><span class="source">{{$t('recipient')}}</span><span class="receive-email">{{ formateReceive(msg.recipient) }}</span></div>
+                    <div class="receive" v-if="parseAddresses(msg.cc).length > 0"><span class="source">{{$t('cc')}}</span><span class="receive-email">{{ parseAddresses(msg.cc).join(', ') }}</span></div>
+                    <div class="receive" v-if="parseAddresses(msg.bcc).length > 0"><span class="source">{{$t('bcc')}}</span><span class="receive-email">{{ parseAddresses(msg.bcc).join(', ') }}</span></div>
+                    <div class="date">
+                      <div>{{ formatDetailDate(msg.createTime) }}</div>
+                    </div>
+                  </div>
+                  <el-alert v-if="msg.status === 3" :closable="false" :title="toMessage(msg.message)" class="email-msg" type="error" show-icon />
+                  <el-alert v-if="msg.status === 4" :closable="false" :title="$t('complained')" class="email-msg" type="warning" show-icon />
+                  <el-alert v-if="msg.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
+                </div>
+                <el-scrollbar class="htm-scrollbar" :class="(msg.attList?.length || 0) === 0 ? 'bottom-distance' : ''">
+                  <ShadowHtml class="shadow-html" :html="formatImage(msg.content)" v-if="msg.content" />
+                  <pre v-else class="email-text">{{ msg.text }}</pre>
+                </el-scrollbar>
+                <div class="att" v-if="msg.attList && msg.attList.length > 0">
+                  <div class="att-title">
+                    <span>{{$t('attachments')}}</span>
+                    <span>{{$t('attCount',{total: msg.attList.length})}}</span>
+                  </div>
+                  <div class="att-box">
+                    <div class="att-item" v-for="att in msg.attList" :key="att.attId">
+                      <div class="att-icon" @click="showImage(att.key)">
+                        <Icon v-bind="getIconByName(att.filename)" />
+                      </div>
+                      <div class="att-name" @click="showImage(att.key)">
+                        {{ att.filename }}
+                      </div>
+                      <div class="att-size">{{ formatBytes(att.size) }}</div>
+                      <div class="opt-icon att-icon">
+                        <el-tooltip v-if="isImage(att.filename)" :content="$t('preview')" placement="top" :show-after="300">
+                          <button type="button" class="icon-btn" :aria-label="$t('preview')" @click="showImage(att.key)">
+                            <Icon icon="hugeicons:view" width="19" height="19" />
+                          </button>
+                        </el-tooltip>
+                        <el-tooltip :content="$t('download')" placement="top" :show-after="300">
+                          <a class="icon-btn" :href="cvtR2Url(att.key)" download :aria-label="$t('download')">
+                            <Icon icon="system-uicons:push-down" width="19" height="19"/>
+                          </a>
+                        </el-tooltip>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Single Email View -->
+        <div v-else class="content">
           <div class="email-info">
             <div>
               <div class="send"><span class="send-source">{{$t('from')}}</span>
                 <div class="send-name">
                   <span class="send-name-title">{{ email.name }}</span>
-                  <span><{{ email.sendEmail }}></span>
+                  <span>&lt;{{ email.sendEmail }}&gt;</span>
                 </div>
               </div>
-              <div class="receive"><span class="source">{{$t('recipient')}}</span><span class="receive-email">{{  formateReceive(email.recipient) }}</span></div>
+              <div class="receive"><span class="source">{{$t('recipient')}}</span><span class="receive-email">{{ formateReceive(email.recipient) }}</span></div>
               <div class="receive" v-if="ccList.length > 0"><span class="source">{{$t('cc')}}</span><span class="receive-email">{{ ccList.join(', ') }}</span></div>
               <div class="receive" v-if="bccList.length > 0"><span class="source">{{$t('bcc')}}</span><span class="receive-email">{{ bccList.join(', ') }}</span></div>
               <div class="date">
@@ -59,17 +181,16 @@
             <el-alert v-if="email.status === 4" :closable="false" :title="$t('complained')" class="email-msg" type="warning" show-icon />
             <el-alert v-if="email.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
           </div>
-          <el-scrollbar class="htm-scrollbar" :class="email.attList.length === 0 ? 'bottom-distance' : ''">
+          <el-scrollbar class="htm-scrollbar" :class="(email.attList?.length || 0) === 0 ? 'bottom-distance' : ''">
             <ShadowHtml class="shadow-html" :html="formatImage(email.content)" v-if="email.content" />
             <pre v-else class="email-text" >{{email.text}}</pre>
           </el-scrollbar>
-          <div class="att" v-if="email.attList.length > 0">
+          <div class="att" v-if="email.attList && email.attList.length > 0">
             <div class="att-title">
               <span>{{$t('attachments')}}</span>
               <span>{{$t('attCount',{total: email.attList.length})}}</span>
             </div>
             <div class="att-box">
-
               <div class="att-item" v-for="att in email.attList" :key="att.attId">
                 <div class="att-icon" @click="showImage(att.key)">
                   <Icon v-bind="getIconByName(att.filename)" />
@@ -109,10 +230,11 @@ import ShadowHtml from '@/components/shadow-html/index.vue'
 import {reactive, ref, watch, computed, onMounted, onUnmounted} from "vue";
 import {useRouter} from 'vue-router'
 import {ElMessage, ElMessageBox} from 'element-plus'
-import {emailDelete, emailRead} from "@/request/email.js";
+import {emailDelete, emailRead, emailRestore, emailPermanentDelete, emailMarkSpam, emailMarkNotSpam, emailThread} from "@/request/email.js";
 import {Icon} from "@iconify/vue";
 import {useEmailStore} from "@/store/email.js";
 import {useAccountStore} from "@/store/account.js";
+import {useUserStore} from "@/store/user.js";
 import {formatDetailDate} from "@/utils/day.js";
 import {starAdd, starCancel} from "@/request/star.js";
 import {getExtName, formatBytes} from "@/utils/file-utils.js";
@@ -128,27 +250,98 @@ import {EmailUnreadEnum} from "@/enums/email-enum.js";
 const uiStore = useUiStore();
 const settingStore = useSettingStore();
 const accountStore = useAccountStore();
+const userStore = useUserStore();
 const emailStore = useEmailStore();
 const router = useRouter()
 const email = emailStore.contentData.email
 const showPreview = ref(false)
 const srcList = reactive([])
+const threadMessages = ref([])
+const expandedIds = reactive(new Set())
+
+const isTrash = computed(() => Boolean(emailStore.contentData.isTrash))
+const isSpam = computed(() => Boolean(emailStore.contentData.isSpam))
+const shouldExpandThread = computed(() => Boolean(emailStore.contentData.expandThread) || threadMessages.value.length > 1)
+const affectedThreadIds = computed(() => {
+  if (threadMessages.value.length > 1) {
+    return [...new Set([email.emailId, ...threadMessages.value.map(m => m.emailId)])];
+  }
+  return [email.emailId];
+})
+const activeEmail = computed(() => {
+  if (threadMessages.value.length > 0) {
+    return threadMessages.value[threadMessages.value.length - 1];
+  }
+  return email;
+})
 
 const { t } = useI18n()
 watch(() => accountStore.currentAccountId, () => {
   handleBack()
 })
 
-onMounted(() => {
+onMounted(async () => {
   if (emailStore.contentData.showUnread && email.unread === EmailUnreadEnum.UNREAD) {
     email.unread = EmailUnreadEnum.READ;
-    emailRead([email.emailId]);
+    emailRead([email.emailId], Boolean(emailStore.contentData.expandThread));
+  }
+
+  const canLoadThread =
+      !isTrash.value &&
+      !isSpam.value &&
+      emailStore.contentData.delType === 'logic' &&
+      (userStore.user.threadMode ?? 1) !== 0 &&
+      (email.threadId || email.emailId);
+
+  if (canLoadThread) {
+    try {
+      const list = await emailThread(email.threadId || email.emailId);
+      if (Array.isArray(list) && list.length > 1) {
+        threadMessages.value = list;
+        const lastMsg = list[list.length - 1];
+        expandedIds.clear();
+        expandedIds.add(lastMsg.emailId);
+
+        const unreadIds = list
+            .filter(m => m.type === 0 && m.unread === EmailUnreadEnum.UNREAD)
+            .map(m => m.emailId);
+        if (unreadIds.length > 0) {
+          emailRead(unreadIds);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
   }
 })
 
 onUnmounted(() => {
   emailStore.contentData.showUnread = false;
 })
+
+function isExpanded(id) {
+  return expandedIds.has(id);
+}
+
+function toggleExpand(id) {
+  if (expandedIds.has(id)) {
+    expandedIds.delete(id);
+  } else {
+    expandedIds.add(id);
+  }
+}
+
+function getSnippet(msg) {
+  if (msg.text) {
+    return String(msg.text).replace(/\s+/g, ' ').trim();
+  }
+  if (msg.content) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = msg.content;
+    return (tmp.textContent || tmp.innerText || '').replace(/\s+/g, ' ').trim();
+  }
+  return '';
+}
 
 function parseAddresses(json) {
   try {
@@ -158,32 +351,36 @@ function parseAddresses(json) {
   }
 }
 
-const ccList = computed(() => parseAddresses(email.cc))
-const bccList = computed(() => parseAddresses(email.bcc))
+const ccList = computed(() => parseAddresses(activeEmail.value.cc))
+const bccList = computed(() => parseAddresses(activeEmail.value.bcc))
 
 // Chỉ hiện "Trả lời tất cả" khi thư có nhiều hơn một người nhận (To + Cc)
-const canReplyAll = computed(() => parseAddresses(email.recipient).length + ccList.value.length > 1)
+const canReplyAll = computed(() => parseAddresses(activeEmail.value.recipient).length + ccList.value.length > 1)
 
-function openReply() {
-  uiStore.writerRef.openReply(email)
+function openReply(target = email) {
+  uiStore.writerRef.openReply(target)
 }
 
-function openReplyAll() {
-  uiStore.writerRef.openReply(email, true)
+function openReplyAll(target = email) {
+  uiStore.writerRef.openReply(target, true)
 }
 
-function openForward() {
-  uiStore.writerRef.openForward(email)
+function openForward(target = email) {
+  uiStore.writerRef.openForward(target)
 }
 
 function toMessage(message) {
-  return  message ? JSON.parse(message).message : '';
+  try {
+    return message ? JSON.parse(message).message : '';
+  } catch (e) {
+    return message || '';
+  }
 }
 
 function formatImage(content) {
   content = content || '';
   const domain = settingStore.settings.r2Domain;
-  return  content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
+  return content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
 }
 
 function showImage(key) {
@@ -199,31 +396,40 @@ function isImage(filename) {
 }
 
 function formateReceive(recipient) {
-  recipient = JSON.parse(recipient)
-  return recipient.map(item => item.address).join(', ')
+  try {
+    const parsed = JSON.parse(recipient || '[]');
+    return parsed.map(item => item.address).join(', ');
+  } catch (e) {
+    return '';
+  }
 }
 
 function changeStar() {
-  if (email.isStar) {
+  const target = activeEmail.value;
+  if (target.isStar) {
+    target.isStar = 0;
     email.isStar = 0;
-    starCancel(email.emailId).then(() => {
-      email.isStar = 0;
-      emailStore.cancelStarEmailId = email.emailId
+    starCancel(target.emailId).then(() => {
+      target.isStar = 0;
+      emailStore.cancelStarEmailId = target.emailId
       setTimeout(() => emailStore.cancelStarEmailId = 0)
-      emailStore.starScroll?.deleteEmail([email.emailId])
+      emailStore.starScroll?.deleteEmail([target.emailId])
     }).catch((e) => {
       console.error(e)
+      target.isStar = 1;
       email.isStar = 1;
     })
   } else {
+    target.isStar = 1;
     email.isStar = 1;
-    starAdd(email.emailId).then(() => {
-      email.isStar = 1;
-      emailStore.addStarEmailId = email.emailId
+    starAdd(target.emailId).then(() => {
+      target.isStar = 1;
+      emailStore.addStarEmailId = target.emailId
       setTimeout(() => emailStore.addStarEmailId = 0)
-      emailStore.starScroll?.addItem(email)
+      emailStore.starScroll?.addItem(target)
     }).catch((e) => {
       console.error(e)
+      target.isStar = 0;
       email.isStar = 0;
     })
   }
@@ -233,6 +439,78 @@ const handleBack = () => {
   router.back()
 }
 
+async function handleRestore() {
+  try {
+    await emailRestore([email.emailId]);
+    ElMessage({
+      message: t('restoreSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+    emailStore.trashScroll?.deleteEmail?.([email.emailId]);
+    emailStore.emailScroll?.refreshList?.();
+    router.back();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function handlePermanentDelete() {
+  ElMessageBox.confirm(t('permanentDeleteConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(async () => {
+    await emailPermanentDelete([email.emailId]);
+    ElMessage({
+      message: t('delSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+    emailStore.trashScroll?.deleteEmail?.([email.emailId]);
+    router.back();
+  }).catch(() => {});
+}
+
+async function handleNotSpam() {
+  try {
+    await emailMarkNotSpam([email.emailId], true);
+    ElMessage({
+      message: t('notSpamSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+    emailStore.spamScroll?.deleteEmail?.([email.emailId]);
+    emailStore.emailScroll?.refreshList?.();
+    router.back();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function handleReportSpam() {
+  ElMessageBox.confirm(t('reportSpamConfirm'), t('reportSpam'), {
+    distinguishCancelAndClose: true,
+    confirmButtonText: t('spamAndBlock'),
+    cancelButtonText: t('spamOnly'),
+    type: 'warning'
+  }).then(async () => {
+    await emailMarkSpam([email.emailId], true, shouldExpandThread.value);
+    ElMessage({ message: t('markedSpamMsg'), type: 'success', plain: true });
+    emailStore.deleteIds = affectedThreadIds.value;
+    emailStore.spamScroll?.refreshList?.();
+    router.back();
+  }).catch(async (action) => {
+    if (action === 'cancel') {
+      await emailMarkSpam([email.emailId], false, shouldExpandThread.value);
+      ElMessage({ message: t('markedSpamMsg'), type: 'success', plain: true });
+      emailStore.deleteIds = affectedThreadIds.value;
+      emailStore.spamScroll?.refreshList?.();
+      router.back();
+    }
+  });
+}
+
 const handleDelete = () => {
   ElMessageBox.confirm(t('delEmailConfirm'), {
     confirmButtonText: t('confirm'),
@@ -240,16 +518,16 @@ const handleDelete = () => {
     type: 'warning'
   }).then(() => {
     if (emailStore.contentData.delType === 'logic') {
-      emailDelete(email.emailId).then(() => {
+      emailDelete(email.emailId, shouldExpandThread.value).then(() => {
         ElMessage({
           message: t('delSuccessMsg'),
           type: 'success',
           plain: true,
         })
-        emailStore.deleteIds = [email.emailId]
+        emailStore.deleteIds = affectedThreadIds.value
+        emailStore.trashScroll?.refreshList?.();
       })
-    } else  {
-
+    } else {
       allEmailDelete(email.emailId).then(() => {
         ElMessage({
           message: t('delSuccessMsg'),
@@ -261,7 +539,7 @@ const handleDelete = () => {
     }
 
     router.back()
-  })
+  }).catch(() => {})
 }
 </script>
 <style scoped lang="scss">
@@ -290,15 +568,107 @@ const handleDelete = () => {
   padding-left: 20px;
   padding-right: 20px;
   padding-top: 10px;
+  padding-bottom: 24px;
   @media (max-width: 1023px) {
     padding-left: 15px;
     padding-right: 15px;
   }
 
+  .email-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+
   .email-title {
     font-size: 20px;
     font-weight: bold;
-    margin-bottom: 10px;
+  }
+
+  .thread-pill {
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--el-fill-color-dark);
+    color: var(--el-text-color-secondary);
+  }
+
+  .thread-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .thread-card {
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 6px;
+    background: var(--el-bg-color);
+    overflow: hidden;
+  }
+
+  .thread-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    cursor: pointer;
+    background: var(--el-fill-color-lighter);
+    user-select: none;
+    transition: background-color 0.15s ease;
+
+    &:hover {
+      background: var(--el-fill-color-light);
+    }
+  }
+
+  .thread-header-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .thread-sender {
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .thread-preview {
+    font-size: 13px;
+    color: var(--el-text-color-secondary);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .thread-header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .thread-date {
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
+    white-space: nowrap;
+  }
+
+  .thread-chevron {
+    color: var(--el-text-color-secondary);
+  }
+
+  .thread-card-body {
+    padding: 14px 16px 4px;
+    border-top: 1px solid var(--el-border-color-lighter);
   }
 
   .htm-scrollbar {
@@ -450,8 +820,8 @@ const handleDelete = () => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: var(--message-block-color); /* 半透明黑色蒙层 */
-  pointer-events: none; /* 不影响点击 */
+  background: var(--message-block-color);
+  pointer-events: none;
 }
 
 .email-text {

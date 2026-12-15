@@ -43,8 +43,83 @@ const dbInit = {
 		await this.defRoleNameEn(c);
 		await this.defNoticeEn(c);
 		await this.v3_2DB(c);
+		await this.v3_3DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v3_3DB(c) {
+		const alterStatements = [
+			`ALTER TABLE email ADD COLUMN del_time DATETIME;`,
+			`ALTER TABLE email ADD COLUMN folder TEXT NOT NULL DEFAULT 'inbox';`,
+			`ALTER TABLE email ADD COLUMN thread_id INTEGER;`,
+			`ALTER TABLE setting ADD COLUMN block_action TEXT NOT NULL DEFAULT 'reject';`,
+			`ALTER TABLE user ADD COLUMN thread_mode INTEGER NOT NULL DEFAULT 1;`
+		];
+
+		for (const stmt of alterStatements) {
+			try {
+				await c.env.db.prepare(stmt).run();
+			} catch (e) {
+				console.warn(`跳过字段：${e.message}`);
+			}
+		}
+
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS user_block (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL,
+				pattern TEXT NOT NULL COLLATE NOCASE,
+				create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+			)
+		`).run();
+
+		await c.env.db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_user_block_user_pattern ON user_block(user_id, pattern COLLATE NOCASE)`).run();
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_user_thread ON email(user_id, thread_id)`).run();
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_user_message_id ON email(user_id, message_id)`).run();
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_user_folder_del ON email(user_id, folder, is_del)`).run();
+
+		await c.env.db.prepare(`UPDATE email SET thread_id = email_id WHERE thread_id IS NULL`).run();
+
+		try {
+			await c.env.db.prepare(`
+				CREATE VIRTUAL TABLE IF NOT EXISTS email_fts USING fts5(
+					subject,
+					text,
+					send_email,
+					name,
+					content='email',
+					content_rowid='email_id'
+				)
+			`).run();
+
+			await c.env.db.prepare(`
+				CREATE TRIGGER IF NOT EXISTS email_fts_ai AFTER INSERT ON email BEGIN
+					INSERT INTO email_fts(rowid, subject, text, send_email, name)
+					VALUES (new.email_id, COALESCE(new.subject, ''), COALESCE(new.text, ''), COALESCE(new.send_email, ''), COALESCE(new.name, ''));
+				END
+			`).run();
+
+			await c.env.db.prepare(`
+				CREATE TRIGGER IF NOT EXISTS email_fts_ad AFTER DELETE ON email BEGIN
+					INSERT INTO email_fts(email_fts, rowid, subject, text, send_email, name)
+					VALUES ('delete', old.email_id, COALESCE(old.subject, ''), COALESCE(old.text, ''), COALESCE(old.send_email, ''), COALESCE(old.name, ''));
+				END
+			`).run();
+
+			await c.env.db.prepare(`
+				CREATE TRIGGER IF NOT EXISTS email_fts_au AFTER UPDATE OF subject, text, send_email, name ON email BEGIN
+					INSERT INTO email_fts(email_fts, rowid, subject, text, send_email, name)
+					VALUES ('delete', old.email_id, COALESCE(old.subject, ''), COALESCE(old.text, ''), COALESCE(old.send_email, ''), COALESCE(old.name, ''));
+					INSERT INTO email_fts(rowid, subject, text, send_email, name)
+					VALUES (new.email_id, COALESCE(new.subject, ''), COALESCE(new.text, ''), COALESCE(new.send_email, ''), COALESCE(new.name, ''));
+				END
+			`).run();
+
+			await c.env.db.prepare(`INSERT INTO email_fts(email_fts) VALUES('rebuild')`).run();
+		} catch (e) {
+			console.warn(`FTS5 init skipped: ${e.message}`);
+		}
 	},
 
 	async v3_2DB(c) {

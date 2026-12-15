@@ -35,6 +35,7 @@ export default {
 		await rateLimit.clearExpired({ env })
 		await userService.resetDaySendCount({ env })
 		await emailService.completeReceiveAll({ env })
+		await emailService.purgeExpiredTrash({ env })
 		await oauthService.clearNoBindOathUser({ env })
 		await analysisService.refreshEchartsCache({ env })
 	},

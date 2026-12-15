@@ -219,6 +219,20 @@
                   </el-tooltip>
                 </div>
               </div>
+              <div class="setting-item">
+                <div><span>{{ $t('blockedMailAction') }}</span></div>
+                <div>
+                  <el-select
+                      @change="val => changeField('blockAction', val)"
+                      style="width: 150px;"
+                      :model-value="setting.blockAction || 'reject'"
+                      :placeholder="$t('select')"
+                  >
+                    <el-option :label="$t('blockActionReject')" value="reject"/>
+                    <el-option :label="$t('blockActionSpam')" value="spam"/>
+                  </el-select>
+                </div>
+              </div>
             </div>
           </div>
 

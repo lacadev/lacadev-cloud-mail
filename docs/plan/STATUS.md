@@ -153,3 +153,94 @@ Kiểm tra:
   - R2: kiểm tra DOM tiêu đề bảng trên `/all-users` và `/role` ở cả `en` ("Settings") và `vi` ("Cài đặt"), 1280px và 375px -> tất cả tiêu đề đều 1 dòng (`height: 23px`, `whiteSpace: "nowrap"`, `scrollW === clientW`), `docScrollWidth === innerWidth` (không cuộn ngang).
 Cần duyệt: không (ghi nhận đề xuất của reviewer về việc không commit `docs/plan/shots/phase2/` hoặc thêm vào `.gitignore` để chủ dự án quyết)
 Việc chủ dự án phải tự làm: không có
+
+
+## PHASE 3 READY FOR REVIEW
+Thời gian: 2026-12-15 14:35
+Đã làm: 3.1, 3.2, 3.3, 3.4, 3.5
+Chưa làm / lệch plan (lý do): Không có — hoàn thành đầy đủ 5 mục 3.1–3.5 theo kế hoạch.
+File đã sửa:
+- mail-worker/src/const/entity-const.js
+- mail-worker/src/entity/email.js
+- mail-worker/src/entity/setting.js
+- mail-worker/src/entity/user.js
+- mail-worker/src/init/init.js
+- mail-worker/src/hono/webs.js
+- mail-worker/src/security/security.js
+- mail-worker/src/api/email-api.js
+- mail-worker/src/api/my-api.js
+- mail-worker/src/email/email.js
+- mail-worker/src/service/email-service.js
+- mail-worker/src/service/user-service.js
+- mail-worker/src/service/setting-service.js
+- mail-worker/src/index.js
+- mail-worker/src/i18n/en.js
+- mail-worker/src/i18n/vi.js
+- mail-worker/src/i18n/zh.js
+- mail-vue/src/request/email.js
+- mail-vue/src/request/my.js
+- mail-vue/src/store/email.js
+- mail-vue/src/router/index.js
+- mail-vue/src/layout/aside/index.vue
+- mail-vue/src/layout/main/index.vue
+- mail-vue/src/components/email-scroll/index.vue
+- mail-vue/src/views/email/index.vue
+- mail-vue/src/views/send/index.vue
+- mail-vue/src/views/star/index.vue
+- mail-vue/src/views/all-email/index.vue
+- mail-vue/src/views/content/index.vue
+- mail-vue/src/views/setting/index.vue
+- mail-vue/src/views/sys-setting/index.vue
+- mail-vue/src/i18n/en.js
+- mail-vue/src/i18n/vi.js
+- mail-vue/src/i18n/zh.js
+File mới:
+- mail-worker/src/entity/user-block.js
+- mail-worker/src/utils/fts-utils.js
+- mail-worker/src/service/user-block-service.js
+- mail-worker/src/api/user-block-api.js
+- mail-worker/test/phase3-mailbox.spec.js
+- mail-vue/src/views/trash/index.vue
+- mail-vue/src/views/spam/index.vue
+Migration mới: v3_3DB (thêm cột `email.del_time`, `email.folder`, `email.thread_id`, `setting.block_action`, `user.thread_mode`; tạo bảng `user_block` + các index; backfill `thread_id = email_id` khi NULL; tạo FTS5 virtual table `email_fts` + triggers `email_fts_ai`/`ad`/`au` + rebuild trong try/catch, chạy lặp idempotent).
+Key i18n mới:
+- Backend (en/vi/zh): `invalidAction`, `invalidBlockPattern`
+- Frontend (en/vi/zh): `spam`, `trash`, `selectedCount`, `deselectAll`, `searchPlaceholder`, `noSearchResultsDesc`, `reportSpam`, `reportSpamConfirm`, `spamAndBlock`, `spamOnly`, `markedSpamMsg`, `notSpam`, `notSpamSuccessMsg`, `restore`, `restoreSuccessMsg`, `permanentDelete`, `permanentDeleteConfirm`, `trashAutoPurgeNotice`, `emptyTrashTitle`, `emptyTrashDesc`, `emptySpamTitle`, `emptySpamDesc`, `threadMode`, `threadModeDesc`, `threadMessageCount`, `blockedSenders`, `blockPatternPlaceholder`, `noBlockedSenders`, `remove`, `blockedMailAction`, `blockActionReject`, `blockActionSpam`
+Kiểm tra:
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.10s`
+- `esbuild` syntax check 18 file backend mới/sửa: `ALL_OK`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 2 passed (2) | Tests 31 passed (31)` (21 tests Phase 1 + 10 tests Phase 3: batch & cross-user isolation + quyền delete, trash/restore/permanent delete + dọn đính kèm KV/R2 + cron 30 ngày giữ lại `del_time IS NULL`, spam routing + blocklist + `blockAction=spam/reject`, FTS5 search + ký tự đặc biệt + cách ly user, threading A->B->A + `GET /email/thread/:id` + `PUT /my/preferences`)
+- Kiểm tra i18n & tooltip: 0 ký tự `@` chưa escape trong `en/vi/zh`, 0 `v-perm` đặt trên `<el-tooltip>`.
+Cần duyệt: không có (không cài thêm package, không xoá file).
+Việc chủ dự án phải tự làm: Sau khi deploy worker có `v3_3DB`, gọi `POST /api/init` (header `x-init-secret: <jwt_secret>`) để áp dụng migration mới và xây dựng chỉ mục FTS5 cho dữ liệu hiện có.
+
+
+## PHASE 3 READY FOR REVIEW (round 2)
+Thời gian: 2026-12-15 15:10
+Đã làm: Sửa R1 (mở rộng thao tác theo toàn bộ hội thoại khi ở chế độ hội thoại) và N1 (tổng hợp trạng thái chưa đọc theo cả hội thoại).
+Chưa làm / lệch plan (lý do): Không có.
+File đã sửa:
+- mail-worker/src/service/email-service.js
+- mail-worker/test/phase3-mailbox.spec.js
+- mail-vue/src/request/email.js
+- mail-vue/src/store/email.js
+- mail-vue/src/components/email-scroll/index.vue
+- mail-vue/src/views/email/index.vue
+- mail-vue/src/views/content/index.vue
+- mail-vue/src/views/send/index.vue
+- mail-vue/src/views/star/index.vue
+- mail-vue/src/views/spam/index.vue
+- mail-vue/src/views/trash/index.vue
+- mail-vue/src/views/all-email/index.vue
+File mới: không có
+Migration mới: không có
+Key i18n mới: không có
+Chi tiết sửa:
+- **R1:** Thêm helper `shouldExpandThread(params)` (nhận `expandThread` hoặc `threadMode`) và `resolveOwnedRows(c, userId, ids, { expandThread, folder, isDelFilter })` trong `email-service.js`. Áp dụng cho `batch` (`read`/`unread`/`delete`), `delete`, `read`, `markSpam` (cùng thư mục `inbox`, `is_del = 0`, chỉ lấy `sendEmail` của thư nhận khi `blockSender: true` để tránh tự chặn mình) và `markNotSpam` (cùng thư mục `spam`, `is_del = 0`). Giữ `star`/`unstar` chỉ tác động thư được chọn. Luôn lọc `user_id` ngay từ bước đầu nên user khác không thể truy cập hay mở rộng thread của người khác. Frontend truyền `expandThread` khi đang ở chế độ hội thoại trên Inbox (trừ khi đang xem kết quả tìm kiếm riêng lẻ) và khi thao tác Xoá / Báo spam / Đọc từ khung đọc hội thoại.
+- **N1:** Trong `emailService.list()` khi ở chế độ hội thoại, bổ sung `MIN(te.unread) AS thread_unread` (vì `UNREAD = 0`, `READ = 1`) trên toàn bộ thư nhận chưa xoá trong `inbox` thuộc thread; dòng hội thoại sẽ in đậm khi bất kỳ thư nào trong chuỗi chưa đọc và hết in đậm ngay khi đánh dấu đã đọc cả chuỗi.
+Kiểm tra:
+- `esbuild` kiểm tra cú pháp `mail-worker/src/service/email-service.js`: `ESBUILD_OK`
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.74s`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 2 passed (2) | Tests 32 passed (32)` (đã thêm test R1 & N1 cho hội thoại 2 thư: batch delete & quick delete, spam & notSpam, aggregate unread + mark read, star giữ 1 thư, và cross-user isolation với `threadMode: 1` / `expandThread: true`).
+Cần duyệt: không có
+Việc chủ dự án phải tự làm: không có

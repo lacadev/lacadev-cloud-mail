@@ -76,6 +76,8 @@ const zh = {
 	dbNotInit: '数据库未初始化',
 	oauthUserHasEmail: '用户已绑定有邮箱',
 	updateEmailStatusFail: '更新邮件状态记录失败',
+	invalidAction: '无效的批量操作',
+	invalidBlockPattern: '请输入有效的邮箱地址或域名',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",

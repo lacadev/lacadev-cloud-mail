@@ -13,6 +13,11 @@ app.put('/my/resetPassword', async (c) => {
 	return c.json(result.ok());
 });
 
+app.put('/my/preferences', async (c) => {
+	const prefs = await userService.updatePreferences(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(prefs));
+});
+
 app.delete('/my/delete', async (c) => {
 	await userService.delete(c, userContext.getUserId(c));
 	return c.json(result.ok());

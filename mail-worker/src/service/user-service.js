@@ -44,6 +44,7 @@ const userService = {
 		user.permKeys = permKeys;
 		user.role = roleRow;
 		user.type = userRow.type;
+		user.threadMode = userRow.threadMode ?? 1;
 
 		if (c.env.admin === userRow.email) {
 			user.role = constant.ADMIN_ROLE
@@ -63,6 +64,20 @@ const userService = {
 		}
 		const { salt, hash } = await cryptoUtils.hashPassword(password);
 		await orm(c).update(user).set({ password: hash, salt: salt }).where(eq(user.userId, userId)).run();
+	},
+
+	async updatePreferences(c, params, userId) {
+		const updateData = {};
+		if (params?.threadMode !== undefined) {
+			updateData.threadMode = Number(params.threadMode) ? 1 : 0;
+		}
+		if (Object.keys(updateData).length > 0) {
+			await orm(c).update(user).set(updateData).where(eq(user.userId, userId)).run();
+		}
+		const row = await this.selectById(c, userId);
+		return {
+			threadMode: row?.threadMode ?? 1
+		};
 	},
 
 	selectByEmail(c, email) {

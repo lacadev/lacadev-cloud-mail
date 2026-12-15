@@ -10,6 +10,7 @@
                :star-cancel="starCancel"
                @jump="jumpContent"
                :time-sort="params.timeSort"
+               :allow-batch="true"
                :type="'send'"
   >
     <template #first>
@@ -67,6 +68,10 @@ function jumpContent(email) {
   emailStore.contentData.delType = 'logic'
   emailStore.contentData.showStar = true
   emailStore.contentData.showReply = true
+  emailStore.contentData.showSpam = false
+  emailStore.contentData.isTrash = false
+  emailStore.contentData.isSpam = false
+  emailStore.contentData.expandThread = false
   router.push('/message')
 }
 

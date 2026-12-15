@@ -76,6 +76,8 @@ const vi = {
 	dbNotInit: 'Cơ sở dữ liệu chưa được khởi tạo',
 	oauthUserHasEmail: 'Tài khoản này đã liên kết với một email',
 	updateEmailStatusFail: 'Không cập nhật được trạng thái thư',
+	invalidAction: 'Thao tác hàng loạt không hợp lệ',
+	invalidBlockPattern: 'Vui lòng nhập địa chỉ email hoặc tên miền hợp lệ',
 	perms: {
 		"邮件": "Thư",
 		"邮件发送": "Gửi thư",

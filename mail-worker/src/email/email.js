@@ -11,6 +11,7 @@ import roleService from '../service/role-service';
 import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
+import userBlockService from '../service/user-block-service';
 
 export async function email(message, env, ctx) {
 
@@ -30,7 +31,8 @@ export async function email(message, env, ctx) {
 			blackContent,
 			blackFrom,
 			aiCode,
-			aiCodeFilter
+			aiCodeFilter,
+			blockAction
 		} = await settingService.query({ env });
 
 		if (receive === settingConst.receive.CLOSE) {
@@ -51,10 +53,15 @@ export async function email(message, env, ctx) {
 
 
 		const blockFlag = checkBlock(blackSubject, blackContent, blackFrom, email);
+		let isSpam = false;
 
 		if (blockFlag) {
-			message.setReject('Message rejected');
-			return;
+			if (blockAction === settingConst.blockAction.SPAM) {
+				isSpam = true;
+			} else {
+				message.setReject('Message rejected');
+				return;
+			}
 		}
 
 		const account = await accountService.selectByEmailIncludeDel({ env: env }, message.to);
@@ -79,11 +86,22 @@ export async function email(message, env, ctx) {
 				return;
 			}
 
-			if(roleService.isBanEmail(banEmail, email.from.address)) {
-				message.setReject('The recipient is disabled from receiving emails.');
-				return;
+			if (roleService.isBanEmail(banEmail, email.from.address)) {
+				if (blockAction === settingConst.blockAction.SPAM) {
+					isSpam = true;
+				} else {
+					message.setReject('The recipient is disabled from receiving emails.');
+					return;
+				}
 			}
 
+		}
+
+		if (account && !isSpam) {
+			const userBlocked = await userBlockService.isBlocked({ env }, account.userId, email.from.address);
+			if (userBlocked) {
+				isSpam = true;
+			}
 		}
 
 
@@ -106,13 +124,14 @@ export async function email(message, env, ctx) {
 			cc: email.cc ? JSON.stringify(email.cc) : '[]',
 			bcc: email.bcc ? JSON.stringify(email.bcc) : '[]',
 			recipient: JSON.stringify(email.to),
-			inReplyTo: email.inReplyTo,
-			relation: email.references,
-			messageId: email.messageId,
+			inReplyTo: email.inReplyTo || '',
+			relation: Array.isArray(email.references) ? email.references.join(' ') : (email.references || ''),
+			messageId: email.messageId || '',
 			userId: account ? account.userId : 0,
 			accountId: account ? account.accountId : 0,
 			isDel: isDel.DELETE,
-			status: emailConst.status.SAVING
+			status: emailConst.status.SAVING,
+			folder: isSpam ? emailConst.folder.SPAM : emailConst.folder.INBOX
 		};
 
 		const attachments = [];
@@ -145,6 +164,10 @@ export async function email(message, env, ctx) {
 		}
 
 		emailRow = await emailService.completeReceive({ env }, account ? emailConst.status.RECEIVE : emailConst.status.NOONE, emailRow.emailId);
+
+		if (isSpam) {
+			return;
+		}
 
 
 		if (ruleType === settingConst.ruleType.RULE) {

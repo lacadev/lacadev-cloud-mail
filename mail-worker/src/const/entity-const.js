@@ -54,6 +54,10 @@ export const emailConst = {
 	unread: {
 		UNREAD: 0,
 		READ: 1
+	},
+	folder: {
+		INBOX: 'inbox',
+		SPAM: 'spam'
 	}
 }
 
@@ -135,6 +139,10 @@ export const settingConst = {
 	authRefresh: {
 		OPEN: 1,
 		CLOSE: 0
+	},
+	blockAction: {
+		REJECT: 'reject',
+		SPAM: 'spam'
 	}
 }
 

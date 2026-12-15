@@ -32,5 +32,58 @@ app.post('/email/send', async (c) => {
 app.put('/email/read', async (c) => {
 	await emailService.read(c, await c.req.json(), userContext.getUserId(c));
 	return c.json(result.ok());
-})
+});
+
+app.post('/email/batch', async (c) => {
+	const data = await emailService.batch(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.get('/email/trash', async (c) => {
+	const data = await emailService.trashList(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.put('/email/restore', async (c) => {
+	const data = await emailService.restore(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.delete('/email/permanent', async (c) => {
+	let params = c.req.query();
+	if (!params.emailIds) {
+		try {
+			params = await c.req.json();
+		} catch (_) {
+			params = c.req.query();
+		}
+	}
+	const data = await emailService.permanentDelete(c, params, userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.get('/email/spam', async (c) => {
+	const data = await emailService.spamList(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.put('/email/spam', async (c) => {
+	const data = await emailService.markSpam(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.put('/email/notSpam', async (c) => {
+	const data = await emailService.markNotSpam(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.get('/email/search', async (c) => {
+	const data = await emailService.search(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.get('/email/thread/:threadId', async (c) => {
+	const list = await emailService.thread(c, c.req.param('threadId'), userContext.getUserId(c));
+	return c.json(result.ok(list));
+});
 

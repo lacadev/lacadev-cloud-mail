@@ -76,6 +76,8 @@ const en = {
 	dbNotInit: 'Database not initialized',
 	oauthUserHasEmail: 'This account is already bound to an email',
 	updateEmailStatusFail: 'Failed to update the email status record',
+	invalidAction: 'Invalid batch action',
+	invalidBlockPattern: 'Please enter a valid email address or domain',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send Email",

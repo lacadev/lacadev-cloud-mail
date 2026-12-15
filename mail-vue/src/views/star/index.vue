@@ -8,6 +8,7 @@
                :star-cancel="starCancel"
                @jump="jumpContent"
                actionLeft="6px"
+               :allow-batch="true"
                :show-account-icon="false"
   />
 </template>
@@ -32,6 +33,10 @@ function jumpContent(email) {
   emailStore.contentData.delType = 'logic'
   emailStore.contentData.showStar = true
   emailStore.contentData.showReply = true
+  emailStore.contentData.showSpam = false
+  emailStore.contentData.isTrash = false
+  emailStore.contentData.isSpam = false
+  emailStore.contentData.expandThread = false
   router.push('/message')
 }
 

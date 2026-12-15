@@ -103,3 +103,41 @@ Reviewer đã chạy lại: `pnpm run build` thành công. Chạy app thật tr�
 - N1 đạt.
 
 Phase 2 hoàn tất. **Chờ chủ dự án duyệt commit rồi mới làm Phase 3.**
+
+## PHASE 3 CHANGES REQUESTED
+Thời gian: 2026-12-15 14:45
+Reviewer đã chạy lại: `npx vitest run` 31/31 pass, `vite build --mode release` thành công. Chạy app thật trên worker dev riêng (DB riêng), gọi API bằng 4 user và chụp màn inbox, Thùng rác, Spam, Cài đặt, tìm kiếm, khung đọc hội thoại ở 1280px và 375px, cả en và vi.
+
+**Đạt:**
+- Mọi truy vấn mới đều lọc theo `userId`. User khác không xoá, khôi phục, xoá vĩnh viễn, đánh Spam hay đọc hội thoại của người khác được (mọi lệnh trả về 0). User thiếu `email:delete` gọi `DELETE /email/permanent` nhận 403.
+- Xoá vĩnh viễn và cron dọn rác chỉ xoá file R2 khi không còn thư nào khác dùng chung `key`, nên không làm hỏng file đính kèm của thư đã chuyển tiếp. Cron bỏ qua thư cũ có `del_time` NULL.
+- Migration `v3_3DB` chạy lại được nhiều lần, không có thao tác phá dữ liệu.
+- Thư bị chặn (theo cài đặt hệ thống hoặc danh sách chặn riêng) vào Spam, không chuyển tiếp sang Telegram hay email. Bỏ chặn khi "Không phải spam" chạy đúng.
+- Tìm kiếm FTS chỉ trả thư của chính user, chuỗi lạ như `"zeb) OR *` không gây lỗi.
+- Không cuộn ngang ở 375px, không lỗi console, câu chữ đủ en/vi.
+
+### Phải sửa
+**R1. Chế độ hội thoại: thao tác trên một dòng hội thoại chỉ áp dụng cho thư mới nhất, các thư cũ trong chuỗi hiện lại.**
+Đã tái hiện: hội thoại 2 thư (id 16 và 22), inbox hiện 1 dòng `22 (2)`. Gọi `POST /email/batch {action:'delete', emailIds:[22]}` thì inbox hiện lại dòng `16: Invoice for December (1)`. Người dùng thấy như xoá không ăn. Cùng lỗi với: đánh Spam, đánh dấu đã đọc/chưa đọc trên dòng hội thoại, nút xoá nhanh trên dòng, và nút Xoá/Spam trong khung đọc hội thoại.
+Cách sửa đề xuất (backend, một chỗ):
+- `batch`, `markSpam`, `markNotSpam` nhận thêm `threadMode: 1` (hoặc `expandThread`). Khi có cờ này, server mở rộng `ownedIds` thành mọi thư của chính user có `COALESCE(thread_id, email_id)` thuộc tập thread của các id đó, `is_del = 0`, và cùng thư mục với thao tác (inbox với delete/spam/read, spam với notSpam). Vẫn lọc `user_id`.
+- Frontend gửi cờ này khi danh sách đang ở chế độ hội thoại (inbox) và khi thao tác từ khung đọc hội thoại. Gắn sao thì giữ như hiện tại (chỉ thư mới nhất).
+- Thêm test: hội thoại 2 thư, xoá theo dòng thì cả 2 vào Thùng rác và inbox không còn dòng nào của hội thoại đó; tương tự với Spam và đánh dấu đã đọc. Thêm một test chứng minh user khác gửi cờ này vẫn không đụng được thư của người kia.
+
+### Không bắt buộc
+- N1. Dòng hội thoại hiện in đậm theo trạng thái của thư mới nhất. Nếu thư cũ hơn chưa đọc mà thư mới nhất đã đọc thì dòng không in đậm. Gmail in đậm khi bất kỳ thư nào trong chuỗi chưa đọc. Có thể thêm `MAX(unread)` theo thread vào truy vấn danh sách.
+
+Khi sửa xong, ghi `## PHASE 3 READY FOR REVIEW (round 2)` vào STATUS.md.
+
+## PHASE 3 APPROVED
+Thời gian: 2026-12-15 15:20 (round 2)
+Reviewer đã chạy lại: `npx vitest run` 32/32 pass, `vite build --mode release` thành công. Chạy app thật trên worker dev riêng.
+
+- R1 đạt: hội thoại 2 thư, đánh Spam theo dòng thì cả 2 thư vào Spam và inbox không còn dòng nào; "Không phải spam" đưa cả 2 về. Xoá qua `DELETE /email/delete?expandThread=1` thì cả 2 vào Thùng rác. User khác gửi `expandThread: true` vẫn nhận `affected: 0`.
+- N1 đạt: chỉ đánh dấu đã đọc thư mới nhất thì dòng hội thoại vẫn in đậm vì thư cũ hơn chưa đọc.
+
+### Ghi chú (không chặn, có thể làm ở Phase sau)
+- Khi mở rộng theo hội thoại, `markSpam` cũng chuyển thư trả lời do chính user gửi (type gửi) sang thư mục spam. Thư đó vẫn hiện ở Đã gửi, nhưng biến khỏi khung đọc hội thoại cho tới khi bấm "Không phải spam". Có thể giới hạn `markSpam` mở rộng chỉ với thư nhận.
+- `markSpam` với `blockSender` khi tất cả thư được chọn đều là thư gửi sẽ chặn chính địa chỉ của user. Nút Spam hiện chỉ có ở inbox nên khó gặp, nhưng nên bỏ phần `sourceRows = ownedRows` dự phòng.
+
+Phase 3 hoàn tất. **Chờ chủ dự án duyệt commit rồi mới làm Phase 4.**

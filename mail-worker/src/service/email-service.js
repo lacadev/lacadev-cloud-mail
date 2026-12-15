@@ -25,6 +25,102 @@ import telegramService from './telegram-service';
 import verifyUtils from '../utils/verify-utils';
 import r2Service from './r2-service';
 import rateLimit from '../utils/rate-limit';
+import permService from './perm-service';
+import userBlockService from './user-block-service';
+import ftsUtils from '../utils/fts-utils';
+import { v4 as uuidv4 } from 'uuid';
+
+function toUtcSqlTimestamp(ms = Date.now()) {
+	return new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
+}
+
+function normalizeEmailIds(raw) {
+	let items = [];
+	if (Array.isArray(raw)) {
+		items = raw;
+	} else if (typeof raw === 'string') {
+		items = raw.split(',');
+	} else if (typeof raw === 'number') {
+		items = [raw];
+	}
+	const seen = new Set();
+	const ids = [];
+	for (const item of items) {
+		const num = Number(item);
+		if (Number.isInteger(num) && num > 0 && !seen.has(num)) {
+			seen.add(num);
+			ids.push(num);
+		}
+	}
+	return ids;
+}
+
+function extractMessageIds(inReplyTo, relation) {
+	const parts = [];
+	if (inReplyTo) {
+		parts.push(String(inReplyTo));
+	}
+	if (Array.isArray(relation)) {
+		parts.push(relation.join(' '));
+	} else if (relation) {
+		parts.push(String(relation));
+	}
+	const seen = new Set();
+	const result = [];
+	for (const token of parts.join(' ').trim().split(/\s+/)) {
+		const cleaned = token.trim();
+		if (cleaned && !seen.has(cleaned)) {
+			seen.add(cleaned);
+			result.push(cleaned);
+		}
+	}
+	return result;
+}
+
+function mapRawEmailRow(row) {
+	return {
+		emailId: row.email_id,
+		sendEmail: row.send_email,
+		name: row.name,
+		accountId: row.account_id,
+		userId: row.user_id,
+		subject: row.subject,
+		code: row.code,
+		text: row.text,
+		content: row.content,
+		cc: row.cc,
+		bcc: row.bcc,
+		recipient: row.recipient,
+		toEmail: row.to_email,
+		toName: row.to_name,
+		inReplyTo: row.in_reply_to,
+		relation: row.relation,
+		messageId: row.message_id,
+		type: row.type,
+		status: row.status,
+		resendEmailId: row.resend_email_id,
+		message: row.message,
+		unread: row.thread_unread != null ? Number(row.thread_unread) : row.unread,
+		createTime: row.create_time,
+		isDel: row.is_del,
+		delTime: row.del_time ?? null,
+		folder: row.folder || emailConst.folder.INBOX,
+		threadId: row.thread_id ?? row.email_id,
+		starId: row.star_id ?? null,
+		isStar: row.star_id != null ? 1 : 0,
+		threadCount: row.thread_count != null ? Number(row.thread_count) : 1
+	};
+}
+
+function shouldExpandThread(params) {
+	if (params?.expandThread !== undefined) {
+		return params.expandThread === true || Number(params.expandThread) === 1;
+	}
+	if (params?.threadMode !== undefined) {
+		return params.threadMode === true || Number(params.threadMode) === 1;
+	}
+	return false;
+}
 
 //规范化收件地址列表：去空格、转小写去重、排除已出现在 exclude 中的地址
 function normalizeAddressList(list, exclude = []) {
@@ -55,13 +151,14 @@ const emailService = {
 
 	async list(c, params, userId) {
 
-		let { emailId, type, accountId, size, timeSort, allReceive } = params;
+		let { emailId, type, accountId, size, timeSort, allReceive, threadMode } = params;
 
-		size = Number(size);
+		size = Number(size) || 20;
 		emailId = Number(emailId);
 		timeSort = Number(timeSort);
 		accountId = Number(accountId);
 		allReceive = Number(allReceive);
+		type = Number(type);
 
 		if (size > 50) {
 			size = 50;
@@ -79,7 +176,141 @@ const emailService = {
 
 		if (isNaN(allReceive)) {
 			let accountRow = await accountService.selectById(c, accountId);
-			allReceive = accountRow.allReceive;
+			allReceive = accountRow?.allReceive ?? 0;
+		}
+
+		const isReceive = type === emailConst.type.RECEIVE;
+
+		let useThreadMode = false;
+		if (isReceive) {
+			if (threadMode !== undefined && threadMode !== '') {
+				useThreadMode = Boolean(Number(threadMode));
+			} else {
+				const userRow = await userService.selectById(c, userId);
+				useThreadMode = (userRow?.threadMode ?? 1) !== 0;
+			}
+		}
+
+		const latestEmailConditions = [
+			allReceive ? eq(1, 1) : eq(email.accountId, accountId),
+			eq(email.userId, userId),
+			eq(email.type, type),
+			eq(email.isDel, isDel.NORMAL)
+		];
+		if (isReceive) {
+			latestEmailConditions.push(eq(email.folder, emailConst.folder.INBOX));
+		}
+
+		const latestEmailQuery = orm(c).select().from(email).where(and(...latestEmailConditions))
+			.orderBy(desc(email.emailId)).limit(1).get();
+
+		if (useThreadMode) {
+			const accountFilterSql = allReceive ? '' : 'AND e.account_id = ?';
+			const accountFilterBindings = allReceive ? [] : [accountId];
+			const cursorOp = timeSort ? '>' : '<';
+			const orderDir = timeSort ? 'ASC' : 'DESC';
+
+			const listSql = `
+				WITH inbox_threads AS (
+					SELECT
+						COALESCE(e.thread_id, e.email_id) AS tid,
+						MAX(e.email_id) AS latest_email_id
+					FROM email e
+					LEFT JOIN account a ON a.account_id = e.account_id
+					WHERE e.user_id = ?
+						AND e.type = ?
+						AND e.is_del = 0
+						AND e.folder = 'inbox'
+						AND a.is_del = 0
+						${accountFilterSql}
+					GROUP BY COALESCE(e.thread_id, e.email_id)
+				)
+				SELECT
+					e.*,
+					s.star_id,
+					(
+						SELECT COUNT(*)
+						FROM email te
+						WHERE te.user_id = ?
+							AND te.is_del = 0
+							AND te.status != ?
+							AND te.folder != 'spam'
+							AND COALESCE(te.thread_id, te.email_id) = it.tid
+					) AS thread_count,
+					(
+						SELECT MIN(te.unread)
+						FROM email te
+						WHERE te.user_id = ?
+							AND te.type = ?
+							AND te.is_del = 0
+							AND te.folder = 'inbox'
+							AND COALESCE(te.thread_id, te.email_id) = it.tid
+					) AS thread_unread
+				FROM inbox_threads it
+				JOIN email e ON e.email_id = it.latest_email_id
+				LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?
+				WHERE e.email_id ${cursorOp} ?
+				ORDER BY e.email_id ${orderDir}
+				LIMIT ?
+			`;
+
+			const totalSql = `
+				SELECT COUNT(*) AS total FROM (
+					SELECT COALESCE(e.thread_id, e.email_id) AS tid
+					FROM email e
+					LEFT JOIN account a ON a.account_id = e.account_id
+					WHERE e.user_id = ?
+						AND e.type = ?
+						AND e.is_del = 0
+						AND e.folder = 'inbox'
+						AND a.is_del = 0
+						${accountFilterSql}
+					GROUP BY COALESCE(e.thread_id, e.email_id)
+				)
+			`;
+
+			const [listRes, totalRow, latestEmailRaw] = await Promise.all([
+				c.env.db.prepare(listSql).bind(
+					userId,
+					emailConst.type.RECEIVE,
+					...accountFilterBindings,
+					userId,
+					emailConst.status.SAVING,
+					userId,
+					emailConst.type.RECEIVE,
+					userId,
+					emailId,
+					size
+				).all(),
+				c.env.db.prepare(totalSql).bind(
+					userId,
+					emailConst.type.RECEIVE,
+					...accountFilterBindings
+				).first(),
+				latestEmailQuery
+			]);
+
+			const list = (listRes.results || []).map(mapRawEmailRow);
+			await this.emailAddAtt(c, list);
+
+			const latestEmail = latestEmailRaw || {
+				emailId: 0,
+				accountId: accountId,
+				userId: userId,
+			};
+
+			return { list, total: Number(totalRow?.total || 0), latestEmail };
+		}
+
+		const baseConditions = [
+			allReceive ? eq(1, 1) : eq(email.accountId, accountId),
+			eq(email.userId, userId),
+			eq(email.type, type),
+			eq(email.isDel, isDel.NORMAL),
+			eq(account.isDel, isDel.NORMAL)
+		];
+		if (isReceive) {
+			baseConditions.push(eq(email.folder, emailConst.folder.INBOX));
 		}
 
 		const query = orm(c)
@@ -100,12 +331,8 @@ const emailService = {
 			)
 			.where(
 				and(
-					allReceive ? eq(1,1) : eq(email.accountId, accountId),
-					eq(email.userId, userId),
-					timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId),
-					eq(email.type, type),
-					eq(email.isDel, isDel.NORMAL),
-					eq(account.isDel, isDel.NORMAL)
+					...baseConditions,
+					timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId)
 				)
 			);
 
@@ -122,32 +349,16 @@ const emailService = {
 				account,
 				eq(account.accountId, email.accountId)
 			)
-			.where(
-				and(
-					allReceive ? eq(1,1) : eq(email.accountId, accountId),
-					eq(email.userId, userId),
-					eq(email.type, type),
-					eq(email.isDel, isDel.NORMAL),
-					eq(account.isDel, isDel.NORMAL)
-				)
-		).get();
-
-		const latestEmailQuery = orm(c).select().from(email).where(
-			and(
-				allReceive ? eq(1,1) : eq(email.accountId, accountId),
-				eq(email.userId, userId),
-				eq(email.type, type),
-				eq(email.isDel, isDel.NORMAL)
-			))
-			.orderBy(desc(email.emailId)).limit(1).get();
+			.where(and(...baseConditions))
+			.get();
 
 		let [list, totalRow, latestEmail] = await Promise.all([listQuery, totalQuery, latestEmailQuery]);
 
 		list = list.map(item => ({
 			...item,
-			isStar: item.starId != null ? 1 : 0
+			isStar: item.starId != null ? 1 : 0,
+			threadCount: 1
 		}));
-
 
 		await this.emailAddAtt(c, list);
 
@@ -162,19 +373,119 @@ const emailService = {
 		return { list, total: totalRow.total, latestEmail };
 	},
 
+	async resolveOwnedRows(c, userId, ids, { expandThread = false, folder = null, isDelFilter = isDel.NORMAL } = {}) {
+		if (!ids || ids.length === 0) {
+			return [];
+		}
+
+		const ownedRows = await orm(c)
+			.select({
+				emailId: email.emailId,
+				threadId: email.threadId,
+				sendEmail: email.sendEmail,
+				type: email.type,
+				folder: email.folder
+			})
+			.from(email)
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ids)))
+			.all();
+
+		if (ownedRows.length === 0 || !expandThread) {
+			return ownedRows;
+		}
+
+		const threadIds = [...new Set(ownedRows.map(r => r.threadId || r.emailId))];
+		const conditions = [
+			eq(email.userId, userId),
+			ne(email.status, emailConst.status.SAVING),
+			inArray(sql`COALESCE(${email.threadId}, ${email.emailId})`, threadIds)
+		];
+
+		if (isDelFilter !== null) {
+			conditions.push(eq(email.isDel, isDelFilter));
+		}
+
+		if (folder !== null) {
+			conditions.push(eq(email.folder, folder));
+		}
+
+		const expandedRows = await orm(c)
+			.select({
+				emailId: email.emailId,
+				threadId: email.threadId,
+				sendEmail: email.sendEmail,
+				type: email.type,
+				folder: email.folder
+			})
+			.from(email)
+			.where(and(...conditions))
+			.all();
+
+		return expandedRows.length > 0 ? expandedRows : ownedRows;
+	},
+
 	async delete(c, params, userId) {
-		const { emailIds } = params;
-		const emailIdList = emailIds.split(',').map(Number);
-		await orm(c).update(email).set({ isDel: isDel.DELETE }).where(
+		const emailIdList = normalizeEmailIds(params?.emailIds);
+		if (emailIdList.length === 0) return;
+		const expand = shouldExpandThread(params);
+		const targetRows = await this.resolveOwnedRows(c, userId, emailIdList, {
+			expandThread: expand,
+			folder: expand ? emailConst.folder.INBOX : null,
+			isDelFilter: isDel.NORMAL
+		});
+		const targetIds = targetRows.map(r => r.emailId);
+		if (targetIds.length === 0) return;
+		await orm(c).update(email).set({
+			isDel: isDel.DELETE,
+			delTime: toUtcSqlTimestamp()
+		}).where(
 			and(
 				eq(email.userId, userId),
-				inArray(email.emailId, emailIdList)))
+				inArray(email.emailId, targetIds)))
 			.run();
 	},
 
-	receive(c, params, cidAttList, r2domain) {
-		params.content = this.imgReplace(params.content, cidAttList, r2domain)
-		return orm(c).insert(email).values({ ...params }).returning().get();
+	async resolveThreadId(c, userId, inReplyTo, relation) {
+		if (!userId) return null;
+		const candidateIds = extractMessageIds(inReplyTo, relation);
+		if (candidateIds.length === 0) return null;
+
+		const matched = await orm(c)
+			.select({ emailId: email.emailId, threadId: email.threadId })
+			.from(email)
+			.where(
+				and(
+					eq(email.userId, userId),
+					inArray(email.messageId, candidateIds)
+				)
+			)
+			.orderBy(asc(email.emailId))
+			.limit(1)
+			.get();
+
+		return matched ? (matched.threadId || matched.emailId) : null;
+	},
+
+	async receive(c, params, cidAttList, r2domain) {
+		params.content = this.imgReplace(params.content, cidAttList, r2domain);
+		if (Array.isArray(params.relation)) {
+			params.relation = params.relation.join(' ');
+		}
+		if (!params.folder) {
+			params.folder = emailConst.folder.INBOX;
+		}
+		if (params.userId) {
+			const resolved = await this.resolveThreadId(c, params.userId, params.inReplyTo, params.relation);
+			if (resolved) {
+				params.threadId = resolved;
+			}
+		}
+		const emailRow = await orm(c).insert(email).values({ ...params }).returning().get();
+		if (!emailRow.threadId) {
+			await orm(c).update(email).set({ threadId: emailRow.emailId }).where(eq(email.emailId, emailRow.emailId)).run();
+			emailRow.threadId = emailRow.emailId;
+		}
+		return emailRow;
 	},
 
 	//邮件发送
@@ -383,6 +694,8 @@ const emailService = {
 		emailData.type = emailConst.type.SEND;
 		emailData.userId = userId;
 		emailData.resendEmailId = data?.id;
+		emailData.messageId = `<${uuidv4()}@${domain}>`;
+		emailData.folder = emailConst.folder.INBOX;
 
 		const recipient = [];
 
@@ -395,8 +708,15 @@ const emailService = {
 		emailData.bcc = toAddressJson(bcc);
 
 		if (sendType === 'reply') {
-			emailData.inReplyTo = emailRow.messageId;
+			emailData.inReplyTo = emailRow.messageId || '';
 			emailData.relation = references;
+			let senderThreadId = await this.resolveThreadId(c, userId, emailData.inReplyTo, emailData.relation);
+			if (!senderThreadId && emailRow?.emailId) {
+				senderThreadId = emailRow.threadId || emailRow.emailId;
+			}
+			if (senderThreadId) {
+				emailData.threadId = senderThreadId;
+			}
 		}
 
 		//如果权限有发送次数增加用户发送次数
@@ -406,6 +726,10 @@ const emailService = {
 
 		//保存到数据库并返回结果
 		const emailResult = await orm(c).insert(email).values(emailData).returning().get();
+		if (!emailResult.threadId) {
+			await orm(c).update(email).set({ threadId: emailResult.emailId }).where(eq(email.emailId, emailResult.emailId)).run();
+			emailResult.threadId = emailResult.emailId;
+		}
 
 		//保存内嵌附件
 		if (imageDataList.length > 0) {
@@ -626,7 +950,7 @@ const emailService = {
 	//处理站内邮件发送
 	async HandleOnSiteEmail(c, receiveEmail, sendEmailData, attList) {
 
-		const { noRecipient  } = await settingService.query(c);
+		const { noRecipient, blockAction } = await settingService.query(c);
 
 		//查询所有收件人账号信息
 		let accountList = await orm(c).select().from(account).where(inArray(account.email, receiveEmail)).all();
@@ -638,19 +962,24 @@ const emailService = {
 		//封装数据库准备保存到数据库
 		const emailDataList = [];
 
-		for (const email of receiveEmail) {
+		for (const emailAddr of receiveEmail) {
 
 			//把发件人邮件改成收件
 			const emailValues = {...sendEmailData}
+			delete emailValues.attList;
 			emailValues.status = emailConst.status.RECEIVE;
 			emailValues.type = emailConst.type.RECEIVE;
-			emailValues.toEmail = email;
-			emailValues.toName = emailUtils.getName(email);
+			emailValues.toEmail = emailAddr;
+			emailValues.toName = emailUtils.getName(emailAddr);
 			emailValues.emailId = null;
+			emailValues.threadId = null;
+			emailValues.delTime = null;
+			emailValues.unread = emailConst.unread.UNREAD;
+			emailValues.folder = emailConst.folder.INBOX;
 			//密送名单只保留在发件人的副本中，收件人看不到
 			emailValues.bcc = '[]';
 
-			const accountRow = accountList.find(accountRow => accountRow.email === email);
+			const accountRow = accountList.find(accountRow => accountRow.email === emailAddr);
 
 			//如果收件人存在就把邮件信息改成收件人的
 			if (accountRow) {
@@ -663,19 +992,30 @@ const emailService = {
 
 				const roleRow = roleList.find(roleRow => roleRow.userId === accountRow.userId);
 
-				let { banEmail, availDomain } = roleRow;
+				let { banEmail, availDomain } = roleRow || {};
 
-				//如果收件人没有这个域名的使用权限和有邮件拦截，就把邮件改为拒收状态
-				if (email !== c.env.admin) {
+				//如果收件人没有这个域名的使用权限和有邮件拦截，就把邮件改为拒收或垃圾箱状态
+				if (emailAddr !== c.env.admin) {
 
-					if (!roleService.hasAvailDomainPerm(availDomain, email)) {
+					if (!roleService.hasAvailDomainPerm(availDomain, emailAddr)) {
 						emailValues.status = emailConst.status.BOUNCED;
-						emailValues.message = `The recipient <${email}> is not authorized to use this domain.`;
-					} else if(roleService.isBanEmail(banEmail, sendEmailData.sendEmail)) {
-						emailValues.status = emailConst.status.BOUNCED;
-						emailValues.message = `The recipient <${email}> is disabled from receiving emails.`;
+						emailValues.message = `The recipient <${emailAddr}> is not authorized to use this domain.`;
+					} else if (roleService.isBanEmail(banEmail, sendEmailData.sendEmail)) {
+						if (blockAction === settingConst.blockAction.SPAM) {
+							emailValues.folder = emailConst.folder.SPAM;
+						} else {
+							emailValues.status = emailConst.status.BOUNCED;
+							emailValues.message = `The recipient <${emailAddr}> is disabled from receiving emails.`;
+						}
 					}
 
+				}
+
+				if (emailValues.status === emailConst.status.RECEIVE && emailValues.folder !== emailConst.folder.SPAM) {
+					const isUserBlocked = await userBlockService.isBlocked(c, accountRow.userId, sendEmailData.sendEmail);
+					if (isUserBlocked) {
+						emailValues.folder = emailConst.folder.SPAM;
+					}
 				}
 
 				emailDataList.push(emailValues);
@@ -691,7 +1031,7 @@ const emailService = {
 				//如果无人收件关闭改为拒收
 				if (noRecipient === settingConst.noRecipient.CLOSE) {
 					emailValues.status = emailConst.status.BOUNCED;
-					emailValues.message = `Recipient not found: <${email}>`;
+					emailValues.message = `Recipient not found: <${emailAddr}>`;
 				}
 
 				emailDataList.push(emailValues);
@@ -705,7 +1045,18 @@ const emailService = {
 
 		for (const emailData of receiveEmailList) {
 
+			if (emailData.userId) {
+				const resolved = await this.resolveThreadId(c, emailData.userId, emailData.inReplyTo, emailData.relation);
+				if (resolved) {
+					emailData.threadId = resolved;
+				}
+			}
+
 			const emailRow = await orm(c).insert(email).values(emailData).returning().get();
+			if (!emailRow.threadId) {
+				await orm(c).update(email).set({ threadId: emailRow.emailId }).where(eq(email.emailId, emailRow.emailId)).run();
+				emailRow.threadId = emailRow.emailId;
+			}
 
 			//设置附件保存
 			for (const attRow of attList) {
@@ -806,7 +1157,8 @@ const emailService = {
 					eq(email.isDel, isDel.NORMAL),
 					eq(account.isDel, isDel.NORMAL),
 					allReceive ? eq(1,1) : eq(email.accountId, accountId),
-					eq(email.type, emailConst.type.RECEIVE)
+					eq(email.type, emailConst.type.RECEIVE),
+					eq(email.folder, emailConst.folder.INBOX)
 				))
 			.orderBy(desc(email.emailId))
 			.limit(20);
@@ -1069,8 +1421,496 @@ const emailService = {
 	},
 
 	async read(c, params, userId) {
-		const { emailIds } = params;
-		await orm(c).update(email).set({ unread: emailConst.unread.READ }).where(and(eq(email.userId, userId), inArray(email.emailId, emailIds)));
+		const emailIds = normalizeEmailIds(params?.emailIds);
+		if (emailIds.length === 0) return;
+		const expand = shouldExpandThread(params);
+		const targetRows = await this.resolveOwnedRows(c, userId, emailIds, {
+			expandThread: expand,
+			folder: expand ? emailConst.folder.INBOX : null,
+			isDelFilter: isDel.NORMAL
+		});
+		const targetIds = targetRows.map(r => r.emailId);
+		if (targetIds.length === 0) return;
+		await orm(c).update(email).set({ unread: emailConst.unread.READ }).where(and(eq(email.userId, userId), inArray(email.emailId, targetIds))).run();
+	},
+
+	async assertDeletePerm(c, userId) {
+		let userEmail = c.get?.('user')?.email;
+		if (!userEmail) {
+			const userRow = await userService.selectById(c, userId);
+			userEmail = userRow?.email;
+		}
+		if (userEmail === c.env.admin) {
+			return;
+		}
+		const permKeys = await permService.userPermKeys(c, userId);
+		if (!permKeys.includes('email:delete')) {
+			throw new BizError(t('unauthorized'), 403);
+		}
+	},
+
+	async batch(c, params, userId) {
+		const action = params?.action;
+		const allowedActions = ['read', 'unread', 'star', 'unstar', 'delete'];
+		if (!allowedActions.includes(action)) {
+			throw new BizError(t('invalidAction'));
+		}
+
+		if (action === 'delete') {
+			await this.assertDeletePerm(c, userId);
+		}
+
+		const ids = normalizeEmailIds(params?.emailIds);
+		if (ids.length === 0) {
+			return { affected: 0 };
+		}
+
+		const expand = shouldExpandThread(params) && !['star', 'unstar'].includes(action);
+		const targetRows = await this.resolveOwnedRows(c, userId, ids, {
+			expandThread: expand,
+			folder: expand ? emailConst.folder.INBOX : null,
+			isDelFilter: isDel.NORMAL
+		});
+
+		const ownedIds = targetRows.map(r => r.emailId);
+		if (ownedIds.length === 0) {
+			return { affected: 0 };
+		}
+
+		if (action === 'read') {
+			await orm(c).update(email)
+				.set({ unread: emailConst.unread.READ })
+				.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+				.run();
+		} else if (action === 'unread') {
+			await orm(c).update(email)
+				.set({ unread: emailConst.unread.UNREAD })
+				.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+				.run();
+		} else if (action === 'star') {
+			const existingStars = await orm(c)
+				.select({ emailId: star.emailId })
+				.from(star)
+				.where(and(eq(star.userId, userId), inArray(star.emailId, ownedIds)))
+				.all();
+			const starredSet = new Set(existingStars.map(r => r.emailId));
+			const toInsert = ownedIds
+				.filter(id => !starredSet.has(id))
+				.map(id => ({ userId, emailId: id }));
+			if (toInsert.length > 0) {
+				await orm(c).insert(star).values(toInsert).run();
+			}
+		} else if (action === 'unstar') {
+			await orm(c).delete(star)
+				.where(and(eq(star.userId, userId), inArray(star.emailId, ownedIds)))
+				.run();
+		} else if (action === 'delete') {
+			await orm(c).update(email)
+				.set({ isDel: isDel.DELETE, delTime: toUtcSqlTimestamp() })
+				.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+				.run();
+		}
+
+		return { affected: ownedIds.length };
+	},
+
+	async trashList(c, params, userId) {
+		let { emailId, size, timeSort } = params;
+		size = Number(size) || 20;
+		emailId = Number(emailId);
+		timeSort = Number(timeSort);
+		if (size > 50) size = 50;
+		if (!emailId) {
+			emailId = timeSort ? 0 : 9999999999;
+		}
+
+		const baseCond = and(
+			eq(email.userId, userId),
+			eq(email.isDel, isDel.DELETE),
+			ne(email.status, emailConst.status.SAVING)
+		);
+
+		const listQuery = orm(c)
+			.select({ ...email, starId: star.starId })
+			.from(email)
+			.leftJoin(star, and(eq(star.emailId, email.emailId), eq(star.userId, userId)))
+			.where(and(baseCond, timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId)))
+			.orderBy(timeSort ? asc(email.emailId) : desc(email.emailId))
+			.limit(size)
+			.all();
+
+		const totalQuery = orm(c)
+			.select({ total: count() })
+			.from(email)
+			.where(baseCond)
+			.get();
+
+		let [list, totalRow] = await Promise.all([listQuery, totalQuery]);
+
+		list = list.map(item => ({
+			...item,
+			isStar: item.starId != null ? 1 : 0,
+			threadCount: 1
+		}));
+
+		await this.emailAddAtt(c, list);
+
+		return { list, total: totalRow?.total || 0 };
+	},
+
+	async restore(c, params, userId) {
+		const ids = normalizeEmailIds(params?.emailIds);
+		if (ids.length === 0) {
+			return { restored: 0 };
+		}
+
+		const ownedRows = await orm(c)
+			.select({ emailId: email.emailId })
+			.from(email)
+			.where(and(
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.DELETE),
+				inArray(email.emailId, ids)
+			))
+			.all();
+
+		const ownedIds = ownedRows.map(r => r.emailId);
+		if (ownedIds.length === 0) {
+			return { restored: 0 };
+		}
+
+		await orm(c).update(email)
+			.set({ isDel: isDel.NORMAL, delTime: null })
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+			.run();
+
+		return { restored: ownedIds.length };
+	},
+
+	async permanentDelete(c, params, userId) {
+		await this.assertDeletePerm(c, userId);
+
+		const ids = normalizeEmailIds(params?.emailIds);
+		if (ids.length === 0) {
+			return { deleted: 0 };
+		}
+
+		const ownedRows = await orm(c)
+			.select({ emailId: email.emailId })
+			.from(email)
+			.where(and(
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.DELETE),
+				inArray(email.emailId, ids)
+			))
+			.all();
+
+		const ownedIds = ownedRows.map(r => r.emailId);
+		if (ownedIds.length === 0) {
+			return { deleted: 0 };
+		}
+
+		await attService.removeByEmailIds(c, ownedIds);
+		await starService.removeByEmailIds(c, ownedIds);
+		await orm(c).delete(email)
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+			.run();
+
+		return { deleted: ownedIds.length };
+	},
+
+	async purgeExpiredTrash(c, nowMs = Date.now()) {
+		const cutoff = toUtcSqlTimestamp(nowMs - 30 * 24 * 60 * 60 * 1000);
+		let totalDeleted = 0;
+
+		while (true) {
+			const res = await c.env.db
+				.prepare(`SELECT email_id FROM email WHERE is_del = 1 AND del_time IS NOT NULL AND del_time < ? LIMIT 100`)
+				.bind(cutoff)
+				.all();
+
+			const batchIds = (res.results || []).map(r => r.email_id);
+			if (batchIds.length === 0) {
+				break;
+			}
+
+			await attService.removeByEmailIds(c, batchIds);
+			await starService.removeByEmailIds(c, batchIds);
+			await orm(c).delete(email).where(inArray(email.emailId, batchIds)).run();
+			totalDeleted += batchIds.length;
+		}
+
+		return totalDeleted;
+	},
+
+	async spamList(c, params, userId) {
+		let { emailId, size, timeSort } = params;
+		size = Number(size) || 20;
+		emailId = Number(emailId);
+		timeSort = Number(timeSort);
+		if (size > 50) size = 50;
+		if (!emailId) {
+			emailId = timeSort ? 0 : 9999999999;
+		}
+
+		const baseCond = and(
+			eq(email.userId, userId),
+			eq(email.isDel, isDel.NORMAL),
+			eq(email.folder, emailConst.folder.SPAM),
+			ne(email.status, emailConst.status.SAVING)
+		);
+
+		const listQuery = orm(c)
+			.select({ ...email, starId: star.starId })
+			.from(email)
+			.leftJoin(star, and(eq(star.emailId, email.emailId), eq(star.userId, userId)))
+			.where(and(baseCond, timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId)))
+			.orderBy(timeSort ? asc(email.emailId) : desc(email.emailId))
+			.limit(size)
+			.all();
+
+		const totalQuery = orm(c)
+			.select({ total: count() })
+			.from(email)
+			.where(baseCond)
+			.get();
+
+		let [list, totalRow] = await Promise.all([listQuery, totalQuery]);
+
+		list = list.map(item => ({
+			...item,
+			isStar: item.starId != null ? 1 : 0,
+			threadCount: 1
+		}));
+
+		await this.emailAddAtt(c, list);
+
+		return { list, total: totalRow?.total || 0 };
+	},
+
+	async markSpam(c, params, userId) {
+		const ids = normalizeEmailIds(params?.emailIds);
+		const blockSender = Boolean(params?.blockSender);
+		if (ids.length === 0) {
+			return { affected: 0 };
+		}
+
+		const expand = shouldExpandThread(params);
+		const ownedRows = await this.resolveOwnedRows(c, userId, ids, {
+			expandThread: expand,
+			folder: expand ? emailConst.folder.INBOX : null,
+			isDelFilter: isDel.NORMAL
+		});
+
+		const ownedIds = ownedRows.map(r => r.emailId);
+		if (ownedIds.length === 0) {
+			return { affected: 0 };
+		}
+
+		await orm(c).update(email)
+			.set({ folder: emailConst.folder.SPAM })
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+			.run();
+
+		if (blockSender) {
+			const receivedRows = ownedRows.filter(r => r.type === emailConst.type.RECEIVE);
+			const sourceRows = receivedRows.length > 0 ? receivedRows : ownedRows;
+			const senders = [...new Set(sourceRows.map(r => r.sendEmail).filter(Boolean))];
+			for (const sender of senders) {
+				if (userBlockService.normalizePattern(sender)) {
+					await userBlockService.add(c, { pattern: sender }, userId);
+				}
+			}
+		}
+
+		return { affected: ownedIds.length };
+	},
+
+	async markNotSpam(c, params, userId) {
+		const ids = normalizeEmailIds(params?.emailIds);
+		const unblockSender = Boolean(params?.unblockSender);
+		if (ids.length === 0) {
+			return { affected: 0 };
+		}
+
+		const expand = shouldExpandThread(params);
+		const ownedRows = await this.resolveOwnedRows(c, userId, ids, {
+			expandThread: expand,
+			folder: expand ? emailConst.folder.SPAM : null,
+			isDelFilter: isDel.NORMAL
+		});
+
+		const ownedIds = ownedRows.map(r => r.emailId);
+		if (ownedIds.length === 0) {
+			return { affected: 0 };
+		}
+
+		await orm(c).update(email)
+			.set({ folder: emailConst.folder.INBOX })
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+			.run();
+
+		if (unblockSender) {
+			const receivedRows = ownedRows.filter(r => r.type === emailConst.type.RECEIVE);
+			const sourceRows = receivedRows.length > 0 ? receivedRows : ownedRows;
+			const senders = [...new Set(sourceRows.map(r => r.sendEmail).filter(Boolean))];
+			await userBlockService.removeByPatterns(c, senders, userId);
+		}
+
+		return { affected: ownedIds.length };
+	},
+
+	async search(c, params, userId) {
+		const rawQ = String(params?.q || '').trim();
+		let size = Number(params?.size) || 20;
+		if (size > 50) size = 50;
+		const cursor = Number(params?.cursor) || 0;
+		const accountId = Number(params?.accountId) || 0;
+		const allReceive = Number(params?.allReceive);
+		const filterAccount = accountId > 0 && !allReceive;
+
+		const ftsQuery = ftsUtils.buildFtsQuery(rawQ);
+		if (!ftsQuery) {
+			return { list: [], total: 0, nextCursor: null };
+		}
+
+		let list = [];
+		let total = 0;
+
+		try {
+			const accountSql = filterAccount ? 'AND e.account_id = ?' : '';
+			const cursorSql = cursor > 0 ? 'AND e.email_id < ?' : '';
+			const extraBindings = [];
+			if (filterAccount) extraBindings.push(accountId);
+
+			const listSql = `
+				SELECT e.*, s.star_id
+				FROM email_fts f
+				JOIN email e ON e.email_id = f.rowid
+				LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?
+				WHERE email_fts MATCH ?
+					AND e.user_id = ?
+					AND e.is_del = 0
+					AND e.status != ?
+					${accountSql}
+					${cursorSql}
+				ORDER BY e.email_id DESC
+				LIMIT ?
+			`;
+
+			const totalSql = `
+				SELECT COUNT(*) AS total
+				FROM email_fts f
+				JOIN email e ON e.email_id = f.rowid
+				WHERE email_fts MATCH ?
+					AND e.user_id = ?
+					AND e.is_del = 0
+					AND e.status != ?
+					${accountSql}
+			`;
+
+			const listBindings = [userId, ftsQuery, userId, emailConst.status.SAVING, ...extraBindings];
+			if (cursor > 0) listBindings.push(cursor);
+			listBindings.push(size);
+
+			const totalBindings = [ftsQuery, userId, emailConst.status.SAVING, ...extraBindings];
+
+			const [listRes, totalRow] = await Promise.all([
+				c.env.db.prepare(listSql).bind(...listBindings).all(),
+				c.env.db.prepare(totalSql).bind(...totalBindings).first()
+			]);
+
+			list = (listRes.results || []).map(mapRawEmailRow);
+			total = Number(totalRow?.total || 0);
+		} catch (e) {
+			console.warn(`FTS5 search fallback to LIKE: ${e.message}`);
+			const tokens = rawQ.split(/\s+/).filter(Boolean);
+			const likeClauses = [];
+			const likeBindings = [];
+			for (const tok of tokens) {
+				const pattern = `%${ftsUtils.escapeLike(tok)}%`;
+				likeClauses.push(`(e.subject COLLATE NOCASE LIKE ? ESCAPE '\\' OR e.text COLLATE NOCASE LIKE ? ESCAPE '\\' OR e.send_email COLLATE NOCASE LIKE ? ESCAPE '\\' OR e.name COLLATE NOCASE LIKE ? ESCAPE '\\')`);
+				likeBindings.push(pattern, pattern, pattern, pattern);
+			}
+			const whereLike = likeClauses.join(' AND ');
+			const accountSql = filterAccount ? 'AND e.account_id = ?' : '';
+			const cursorSql = cursor > 0 ? 'AND e.email_id < ?' : '';
+			const accountBindings = filterAccount ? [accountId] : [];
+
+			const listSql = `
+				SELECT e.*, s.star_id
+				FROM email e
+				LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?
+				WHERE e.user_id = ?
+					AND e.is_del = 0
+					AND e.status != ?
+					${accountSql}
+					AND ${whereLike}
+					${cursorSql}
+				ORDER BY e.email_id DESC
+				LIMIT ?
+			`;
+
+			const totalSql = `
+				SELECT COUNT(*) AS total
+				FROM email e
+				WHERE e.user_id = ?
+					AND e.is_del = 0
+					AND e.status != ?
+					${accountSql}
+					AND ${whereLike}
+			`;
+
+			const listBindings = [userId, userId, emailConst.status.SAVING, ...accountBindings, ...likeBindings];
+			if (cursor > 0) listBindings.push(cursor);
+			listBindings.push(size);
+
+			const totalBindings = [userId, emailConst.status.SAVING, ...accountBindings, ...likeBindings];
+
+			const [listRes, totalRow] = await Promise.all([
+				c.env.db.prepare(listSql).bind(...listBindings).all(),
+				c.env.db.prepare(totalSql).bind(...totalBindings).first()
+			]);
+
+			list = (listRes.results || []).map(mapRawEmailRow);
+			total = Number(totalRow?.total || 0);
+		}
+
+		await this.emailAddAtt(c, list);
+
+		const nextCursor = list.length === size ? list[list.length - 1].emailId : null;
+		return { list, total, nextCursor };
+	},
+
+	async thread(c, threadId, userId) {
+		const tid = Number(threadId);
+		if (!Number.isInteger(tid) || tid <= 0) {
+			return [];
+		}
+
+		let list = await orm(c)
+			.select({ ...email, starId: star.starId })
+			.from(email)
+			.leftJoin(star, and(eq(star.emailId, email.emailId), eq(star.userId, userId)))
+			.where(
+				and(
+					eq(email.userId, userId),
+					eq(email.isDel, isDel.NORMAL),
+					ne(email.status, emailConst.status.SAVING),
+					ne(email.folder, emailConst.folder.SPAM),
+					sql`COALESCE(${email.threadId}, ${email.emailId}) = ${tid}`
+				)
+			)
+			.orderBy(asc(email.emailId))
+			.all();
+
+		list = list.map(item => ({
+			...item,
+			isStar: item.starId != null ? 1 : 0
+		}));
+
+		await this.emailAddAtt(c, list);
+		return list;
 	}
 };
 

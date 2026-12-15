@@ -3,14 +3,21 @@
                :cancel-success="cancelStar"
                :star-success="addStar"
                :getEmailList="getEmailList"
-               :emailDelete="emailDelete"
+               :emailDelete="deleteEmails"
                :star-add="starAdd"
                :star-cancel="starCancel"
                :time-sort="params.timeSort"
-               :email-read="emailRead"
+               :email-read="markRead"
+               :email-unread="markUnread"
                :show-unread="true"
+               :allow-batch="true"
+               :allow-spam="true"
+               :searchable="true"
+               :search-fn="searchEmails"
+               :thread-mode="isThreadMode"
                actionLeft="4px"
                @jump="jumpContent"
+               @mark-spam="handleMarkSpam"
   >
     <template #first>
       <el-tooltip :content="params.timeSort === 0 ? $t('sortNewest') : $t('sortOldest')" placement="bottom" :show-after="300">
@@ -33,23 +40,28 @@
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
 import {useSettingStore} from "@/store/setting.js";
+import {useUserStore} from "@/store/user.js";
 import emailScroll from "@/components/email-scroll/index.vue"
-import {emailList, emailDelete, emailLatest, emailRead} from "@/request/email.js";
+import {emailList, emailDelete, emailLatest, emailRead, emailBatch, emailMarkSpam, emailSearch} from "@/request/email.js";
 import {starAdd, starCancel} from "@/request/star.js";
-import {defineOptions, h, onMounted, reactive, ref, watch} from "vue";
+import {computed, defineOptions, h, onMounted, reactive, ref, watch} from "vue";
 import {sleep} from "@/utils/time-utils.js";
 import router from "@/router/index.js";
 import {Icon} from "@iconify/vue";
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 
 defineOptions({
   name: 'email'
 })
 
+const { t } = useI18n();
 const route = useRoute();
 const emailStore = useEmailStore();
 const accountStore = useAccountStore();
 const settingStore = useSettingStore();
+const userStore = useUserStore();
+const isThreadMode = computed(() => (userStore.user.threadMode ?? 1) !== 0);
 const scroll = ref({})
 const params = reactive({
   timeSort: 0,
@@ -65,6 +77,10 @@ watch(() => accountStore.currentAccountId, () => {
   scroll.value.refreshList();
 })
 
+watch(() => userStore.user.threadMode, () => {
+  scroll.value?.refreshList?.();
+})
+
 function changeTimeSort() {
   params.timeSort = params.timeSort ? 0 : 1
   scroll.value.refreshList();
@@ -76,7 +92,54 @@ function jumpContent(email) {
   emailStore.contentData.showUnread = true
   emailStore.contentData.showStar = true
   emailStore.contentData.showReply = true
+  emailStore.contentData.showSpam = true
+  emailStore.contentData.isTrash = false
+  emailStore.contentData.isSpam = false
+  emailStore.contentData.expandThread = isThreadMode.value
   router.push('/message')
+}
+
+function deleteEmails(emailIds, expandThread) {
+  return emailDelete(emailIds, expandThread ?? isThreadMode.value);
+}
+
+function markRead(emailIds, expandThread) {
+  return emailRead(emailIds, expandThread ?? isThreadMode.value);
+}
+
+function markUnread(emailIds, expandThread) {
+  return emailBatch(emailIds, 'unread', expandThread ?? isThreadMode.value);
+}
+
+function searchEmails(q, cursor, size) {
+  const accountId = accountStore.currentAccountId;
+  const allReceive = accountStore.currentAccount?.allReceive || 0;
+  return emailSearch(q, accountId, allReceive, cursor, size);
+}
+
+function handleMarkSpam(emailIds, expandThread) {
+  if (!emailIds || emailIds.length === 0) return;
+  const expand = expandThread ?? isThreadMode.value;
+  ElMessageBox.confirm(t('reportSpamConfirm'), t('reportSpam'), {
+    distinguishCancelAndClose: true,
+    confirmButtonText: t('spamAndBlock'),
+    cancelButtonText: t('spamOnly'),
+    type: 'warning'
+  }).then(async () => {
+    await emailMarkSpam(emailIds, true, expand);
+    ElMessage({ message: t('markedSpamMsg'), type: 'success', plain: true });
+    scroll.value?.clearSelection?.();
+    scroll.value?.deleteEmail?.(emailIds);
+    emailStore.spamScroll?.refreshList?.();
+  }).catch(async (action) => {
+    if (action === 'cancel') {
+      await emailMarkSpam(emailIds, false, expand);
+      ElMessage({ message: t('markedSpamMsg'), type: 'success', plain: true });
+      scroll.value?.clearSelection?.();
+      scroll.value?.deleteEmail?.(emailIds);
+      emailStore.spamScroll?.refreshList?.();
+    }
+  });
 }
 
 const existIds = new Set();
@@ -148,7 +211,8 @@ function cancelStar(email) {
 function getEmailList(emailId, size) {
   const accountId =  accountStore.currentAccountId;
   const allReceive = accountStore.currentAccount.allReceive;
-  return emailList(accountId, allReceive, emailId, params.timeSort, size, 0).then(data => {
+  const threadMode = userStore.user.threadMode ?? 1;
+  return emailList(accountId, allReceive, emailId, params.timeSort, size, 0, threadMode).then(data => {
     data.latestEmail.reqAccountId = accountId;
     data.latestEmail.allReceive = allReceive;
     return data;

@@ -1,26 +1,88 @@
 import http from '@/axios/index.js';
 
-export function emailList(accountId, allReceive, emailId, timeSort, size, type) {
-    return http.get('/email/list', {params: {accountId, allReceive, emailId, timeSort, size, type}})
+export function emailList(accountId, allReceive, emailId, timeSort, size, type, threadMode) {
+    const params = { accountId, allReceive, emailId, timeSort, size, type };
+    if (threadMode !== undefined && threadMode !== null) {
+        params.threadMode = threadMode;
+    }
+    return http.get('/email/list', { params });
 }
 
-export function emailDelete(emailIds) {
-    return http.delete('/email/delete?emailIds=' + emailIds)
+export function emailDelete(emailIds, expandThread = false) {
+    const ids = Array.isArray(emailIds) ? emailIds.join(',') : emailIds;
+    const params = { emailIds: ids };
+    if (expandThread) {
+        params.expandThread = 1;
+    }
+    return http.delete('/email/delete', { params });
 }
 
 export function emailLatest(emailId, accountId, allReceive) {
-    return http.get('/email/latest', {params: {emailId, accountId, allReceive}, noMsg: true, timeout: 35 * 1000})
+    return http.get('/email/latest', { params: { emailId, accountId, allReceive }, noMsg: true, timeout: 35 * 1000 });
 }
 
-export function emailRead(emailIds) {
-    return http.put('/email/read', {emailIds})
+export function emailRead(emailIds, expandThread = false) {
+    const body = { emailIds };
+    if (expandThread) {
+        body.expandThread = true;
+    }
+    return http.put('/email/read', body);
 }
 
-export function emailSend(form,progress) {
-    return http.post('/email/send', form,{
+export function emailBatch(emailIds, action, expandThread = false) {
+    const body = { emailIds, action };
+    if (expandThread) {
+        body.expandThread = true;
+    }
+    return http.post('/email/batch', body);
+}
+
+export function emailTrashList(emailId, size, timeSort = 0) {
+    return http.get('/email/trash', { params: { emailId, size, timeSort } });
+}
+
+export function emailRestore(emailIds) {
+    return http.put('/email/restore', { emailIds });
+}
+
+export function emailPermanentDelete(emailIds) {
+    const ids = Array.isArray(emailIds) ? emailIds.join(',') : emailIds;
+    return http.delete('/email/permanent', { params: { emailIds: ids } });
+}
+
+export function emailSpamList(emailId, size, timeSort = 0) {
+    return http.get('/email/spam', { params: { emailId, size, timeSort } });
+}
+
+export function emailMarkSpam(emailIds, blockSender = false, expandThread = false) {
+    const body = { emailIds, blockSender };
+    if (expandThread) {
+        body.expandThread = true;
+    }
+    return http.put('/email/spam', body);
+}
+
+export function emailMarkNotSpam(emailIds, unblockSender = false, expandThread = false) {
+    const body = { emailIds, unblockSender };
+    if (expandThread) {
+        body.expandThread = true;
+    }
+    return http.put('/email/notSpam', body);
+}
+
+export function emailSearch(q, accountId, allReceive, cursor, size) {
+    return http.get('/email/search', { params: { q, accountId, allReceive, cursor, size } });
+}
+
+export function emailThread(threadId) {
+    return http.get('/email/thread/' + threadId);
+}
+
+export function emailSend(form, progress) {
+    return http.post('/email/send', form, {
         onUploadProgress: (e) => {
-            progress(e)
+            progress(e);
         },
         noMsg: true
-    })
+    });
 }
