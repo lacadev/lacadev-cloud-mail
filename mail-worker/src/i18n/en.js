@@ -87,6 +87,8 @@ const en = {
 	signatureContentTooLarge: 'Signature content cannot exceed 200 KB',
 	signatureLimit: 'Maximum 20 signatures allowed',
 	signatureNotFound: 'Signature not found',
+	invalidSignatureTemplate: 'Invalid signature template data',
+	signatureTemplateTooLarge: 'Signature template data cannot exceed 20 KB',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send Email",

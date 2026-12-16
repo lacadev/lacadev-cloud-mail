@@ -271,6 +271,65 @@ khung soạn thư.** Chủ dự án đã chốt: bản Gmail đầy đủ, chữ
 
 ---
 
+## Phase 7 — Nâng cấp chữ ký
+
+Chủ dự án chốt (2026-12-16): sửa thanh ngăn bị mất khi dán chữ ký từ Gmail, thêm **trình tạo chữ ký theo
+mẫu**, **dán/sửa mã HTML** và **sửa bảng** ngay trong trình soạn chữ ký.
+
+### 7.1 Thanh ngăn dọc bị mất khi dán từ Gmail — ĐÃ XONG (Claude làm), Antigravity không làm lại
+- Nguyên nhân: Chrome copy chữ ký Gmail thành `border-color: initial #333333 initial initial;
+  border-style: initial solid initial initial`. Từ khoá `initial` không được đứng chung giá trị khác nên
+  trình duyệt bỏ cả khai báo, mất viền phải 3px (thanh ngăn) của ô logo.
+- Đã sửa bằng `fixCssWideKeywords` (thay từ khoá bằng giá trị mặc định của thuộc tính) ở 3 chỗ:
+  `mail-vue/src/utils/css-fix.js` dùng trong `tiny-editor` (bộ lọc `parser` thuộc tính `style`, chạy cả
+  khi dán lẫn `setContent`) và `sanitizeSignatureHtml` phía client; `mail-worker/src/utils/sanitize-html.js`
+  trong `sanitizeStyle` phía server. Test ở cuối `test/phase6-signature.spec.js`.
+- Việc của Antigravity: KHÔNG xoá/đổi tên các hàm này; khi thêm plugin `code`/`table` (7.2, 7.3) giữ nguyên
+  bộ lọc `PreInit` trong `tiny-editor`, và HTML dán qua hộp HTML cũng phải đi qua nó.
+
+### 7.2 Dán / sửa mã HTML
+- Thêm plugin `code` vào toolbar gọn của trình soạn chữ ký (`tiny-editor` khi `compact`), nút "HTML".
+- Nội dung từ hộp HTML đi qua đúng đường như khi gõ: lưu thì qua `sanitizeSignatureHtml`, xem trước qua
+  DOMPurify. Không nới bộ lọc.
+
+### 7.3 Sửa bảng trong trình soạn chữ ký
+- Thêm plugin `table` vào chế độ `compact`, toolbar thêm nút bảng (chèn bảng, thuộc tính bảng/ô: độ rộng,
+  viền, màu nền, padding, căn dọc). Tắt `table_resize_bars` nếu làm vỡ bố cục khi kéo.
+- Toolbar gọn vẫn xuống dòng trên 375px (`toolbar_mode: 'wrap'`).
+
+### 7.4 Trình tạo chữ ký theo mẫu
+- Nút **"Tạo từ mẫu"** cạnh "Tạo chữ ký" ở Cài đặt → Chữ ký, mở hộp thoại 2 cột: trái là form, phải là xem
+  trước trực tiếp (qua DOMPurify). Màn 375px: xếp chồng, xem trước ở dưới.
+- Trường: họ tên, chức danh, công ty, số điện thoại, website, email, địa chỉ; ảnh đại diện hoặc logo (tải lên,
+  thu nhỏ phía trình duyệt về tối đa 160px cạnh dài, nén PNG/JPEG để cả chữ ký dưới 200 KB); link mạng xã hội:
+  Facebook, Instagram, YouTube, LinkedIn, X, TikTok, GitHub (để trống thì không hiện); màu nhấn; cỡ chữ
+  (nhỏ/vừa).
+- 3 bố cục:
+  A. Logo trái, **thanh ngăn dọc** màu nhấn, thông tin phải (giống ảnh Gmail của chủ dự án).
+  B. Xếp dọc: tên + chức danh, đường kẻ ngang màu nhấn, liên hệ, icon mạng xã hội.
+  C. Gọn một khối nhỏ: tên | chức danh | sđt | web trên 2 dòng.
+- HTML sinh ra phải chạy được trên Gmail/Outlook: **chỉ dùng `<table>` lồng nhau, style inline, độ rộng
+  bằng thuộc tính `width`**; không class, không `<style>`, không flex/grid, không SVG. Thanh ngăn dựng bằng
+  ô riêng `width="1"` có cả `border-left` lẫn `bgcolor` để client nào cũng hiện.
+- Icon mạng xã hội: vẽ từ path SVG (lấy từ Simple Icons, giấy phép CC0, ghi nguồn trong comment) ra PNG
+  24px bằng `<canvas>` khi sinh chữ ký, nhúng base64 (khi gửi `att-service` đã đổi sang `cid:`). Không cài
+  package mới, không tải icon từ server ngoài.
+- Lưu lại các trường để sửa sau: thêm cột `signature.template_json TEXT` (migration `v3_6DB`, idempotent,
+  giới hạn 20 KB, server chỉ nhận JSON đúng schema các trường trên). Mở chữ ký có `template_json` thì nút
+  "Sửa bằng mẫu" mở lại hộp thoại đã điền sẵn; sửa tay HTML sau đó thì hỏi trước khi ghi đè.
+- "Dùng mẫu này" → tạo chữ ký mới (hoặc cập nhật chữ ký đang sửa), áp dụng giới hạn 20 chữ ký / 200 KB.
+
+### 7.5 Câu chữ, test, nghiệm thu
+- Key i18n mới ở cả `en.js`, `vi.js`, `zh.js` (frontend và worker); không dùng `@ { } | $` trong câu.
+- Test worker: test thanh ngăn của 7.1 vẫn pass; HTML của cả 3 bố cục đi qua
+  bộ lọc giữ nguyên `border-left`, `bgcolor`, `width`, ảnh base64; `template_json` sai schema / quá 20 KB bị
+  chặn; quyền sở hữu với `template_json` như các API chữ ký khác.
+- Nghiệm thu UI (Claude chụp ảnh khi review): 1280px và 375px, en và vi, dark mode; tạo chữ ký từ cả 3 bố
+  cục có logo + 3 icon mạng xã hội; sửa lại bằng mẫu; mở hộp HTML; sửa thuộc tính ô bảng; gửi thư nội bộ và
+  xem đúng thanh ngăn, logo, icon ở người nhận.
+
+---
+
 ## Chưa làm, cần chủ dự án quyết
 
 - Gói ngôn ngữ tiếng Việt cho TinyMCE: phải tải file `vi.js` từ bên ngoài.

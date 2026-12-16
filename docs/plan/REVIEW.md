@@ -267,3 +267,26 @@ Thời gian: 2026-12-16 09:15
 - N2 đạt: 375px toolbar chữ ký xuống 2 dòng, thấy đủ nút link và ảnh.
 - Hồi quy khung soạn thư (tiny-editor dùng chung): thư mới chèn `Work` có logo, đổi `Short` ↔ `Work`
   luôn 1 khối, trả lời chèn `Short` phía trên trích dẫn; en/vi, 1280/375, dark không cuộn ngang, 0 lỗi console.
+
+## PHASE 7 APPROVED
+Thời gian: 2026-12-16
+Người review: Claude
+
+Đã kiểm:
+- `npx vitest run`: 6 file, 55/55 pass. `vite build --mode release` thành công.
+- Đọc diff: `validateTemplateJson` kiểm khoá cho phép, layout/fontSize/màu hex, avatar chỉ raster base64, chặn
+  `javascript:`/`vbscript:`/`data:` ở website và mạng xã hội, giới hạn 20 KB; update không gửi `templateJson`
+  thì giữ nguyên giá trị cũ. Migration `v3_6DB` idempotent. Avatar nén ≤ 15 KB nên vừa 20 KB.
+- Chạy thật (worker test riêng, đã tắt):
+  - Chữ ký Gmail thật của chủ dự án vẫn giữ thanh ngăn 3px sau khi bật `table`/`code` và `extended_valid_elements`.
+  - Toolbar gọn có Table, Table properties, Cell properties, HTML; nút HTML mở hộp mã nguồn.
+  - Tạo từ mẫu: điền form + logo + 3 mạng xã hội, xem trước đúng cả 3 bố cục A/B/C; lưu ra chữ ký 15 KB có
+    `width="1"` + `bgcolor` (thanh ngăn) và `template_json`; "Sửa bằng mẫu" mở lại form đã điền sẵn.
+  - Đặt làm mặc định thư mới: khung soạn thư chèn đúng 1 khối chữ ký, 4 ảnh (logo + 3 icon), thanh ngăn hiện.
+  - en/vi, 1280/375, dark: không cuộn ngang, 0 lỗi console.
+
+Ghi chú (không chặn duyệt, làm khi tiện):
+- N1. Dark mode: ô màu nhấn đen (`#18181b`) gần như biến mất trên nền tối; thêm viền 1px cho ô màu.
+- N2. Dark mode: nút đang chọn của "Cỡ chữ" (el-radio-button) nền xám nhạt chữ trắng, tương phản thấp.
+- N3. Màn 375px: nút soạn thư tròn nổi (FAB) đè lên hộp thoại "Tạo từ mẫu"; nên ẩn FAB khi có dialog mở
+  hoặc hạ z-index của nó dưới lớp phủ dialog.

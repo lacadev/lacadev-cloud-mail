@@ -126,12 +126,23 @@ function initEditor() {
          --scrollbar-thumb-color: ${uiStore.dark ? '#8D9095' : '#A8ABB2'};
     }`,
     plugins: props.compact
-      ? 'link image'
+      ? 'link image table code'
       : 'link image advlist lists  emoticons fullscreen  table preview code',
     toolbar: props.compact
-      ? 'bold italic forecolor fontsize | alignleft aligncenter alignright | link image'
+      ? 'bold italic forecolor fontsize | alignleft aligncenter alignright | link image | table tableprops tablecellprops | htmlcode'
       : 'bold emoticons forecolor backcolor italic fontsize | alignleft aligncenter alignright alignjustify | outdent indent |  bullist numlist | link image  | table code preview fullscreen',
     toolbar_mode: props.compact ? 'wrap' : 'scrolling',
+    ...(props.compact ? {
+      table_resize_bars: false,
+      table_advtab: true,
+      table_cell_advtab: true,
+      table_row_advtab: true,
+      table_style_by_css: false,
+      table_default_attributes: { border: '0', cellpadding: '0', cellspacing: '0' },
+      table_default_styles: { 'border-collapse': 'collapse' },
+      table_toolbar: 'tableprops tablecellprops tabledelete | tableinsertrowbefore tableinsertrowafter tabledeleterow | tableinsertcolbefore tableinsertcolafter tabledeletecol',
+      extended_valid_elements: 'table[border|cellpadding|cellspacing|width|height|align|bgcolor|style|role],tr[align|valign|bgcolor|style],td[width|height|align|valign|bgcolor|colspan|rowspan|style],th[width|height|align|valign|bgcolor|colspan|rowspan|style],img[src|alt|width|height|border|style],a[href|target|rel|style]'
+    } : {}),
     font_size_formats: '8px 10px 12px 14px 16px 18px 24px 36px',
     emoticons_search: false,
     language: language.value,
@@ -146,6 +157,14 @@ function initEditor() {
     paste_remove_styles_if_webkit: false,
     setup: (ed) => {
       editor.value = ed;
+      if (props.compact) {
+        ed.ui.registry.addButton('htmlcode', {
+          text: 'HTML',
+          icon: 'sourcecode',
+          tooltip: 'HTML',
+          onAction: () => ed.execCommand('mceCodeEditor')
+        });
+      }
       // Repair declarations like "border-style: initial solid initial initial" that
       // Chrome produces when copying Gmail signatures (runs on paste and setContent)
       ed.on('PreInit', () => {
@@ -160,12 +179,19 @@ function initEditor() {
         isInitialized.value = true;
         const content = ed.getContent();
         const text = ed.getContent({format: 'text'});
-        emit('change', content, text);
+        emit('change', content, text, true);
       });
       ed.on('input change undo redo', () => {
         const content = ed.getContent();
         const text = ed.getContent({format: 'text'});
-        emit('change', content, text);
+        emit('change', content, text, false);
+      });
+      ed.on('SetContent', (e) => {
+        if (e.source_view && isInitialized.value) {
+          const content = ed.getContent();
+          const text = ed.getContent({format: 'text'});
+          emit('change', content, text, false);
+        }
       });
       ed.on('focus', () => {
         emit('focus', focus);
@@ -228,7 +254,7 @@ function setContent(html) {
     editor.value.setContent(next);
     const content = editor.value.getContent();
     const text = editor.value.getContent({format: 'text'});
-    emit('change', content, text);
+    emit('change', content, text, true);
   } else {
     pendingContent = next;
   }

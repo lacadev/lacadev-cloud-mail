@@ -109,10 +109,16 @@
                   </div>
                 </div>
                 <div v-else class="sig-empty-hint">{{ $t('noSignaturesYet') }}</div>
-                <el-button size="small" class="sig-create-btn" @click="openCreateSignature">
-                  <Icon icon="material-symbols:add-rounded" width="16" height="16" style="margin-right: 4px" />
-                  <span>{{ $t('createSignature') }}</span>
-                </el-button>
+                <div class="sig-create-actions">
+                  <el-button size="small" class="sig-create-btn" @click="openCreateSignature">
+                    <Icon icon="material-symbols:add-rounded" width="16" height="16" style="margin-right: 4px" />
+                    <span>{{ $t('createSignature') }}</span>
+                  </el-button>
+                  <el-button size="small" class="sig-create-btn" @click="openCreateFromTemplate">
+                    <Icon icon="mdi:card-account-details-outline" width="15" height="15" style="margin-right: 4px" />
+                    <span>{{ $t('createFromTemplate') }}</span>
+                  </el-button>
+                </div>
               </div>
 
               <div class="sig-editor-col">
@@ -133,6 +139,9 @@
                       {{ formatSigKb(signatureBytes) }} / 200 KB
                     </span>
                     <div class="sig-footer-actions">
+                      <el-button v-if="activeSignatureHasTemplate" size="small" @click="openEditWithTemplate">
+                        {{ $t('editWithTemplate') }}
+                      </el-button>
                       <el-button size="small" @click="showSigPreview = !showSigPreview">
                         {{ showSigPreview ? $t('hidePreview') : $t('preview') }}
                       </el-button>
@@ -333,6 +342,8 @@
         <el-button type="primary" :loading="sigNameSaving" @click="submitSignatureName">{{ $t('save') }}</el-button>
       </div>
     </el-dialog>
+
+    <SignatureTemplateDialog ref="sigTemplateDialogRef" @apply="handleTemplateApply" />
   </el-scrollbar>
 </template>
 <script setup>
@@ -340,6 +351,8 @@ import {computed, reactive, ref, defineOptions, onMounted, onActivated, nextTick
 import {Icon} from "@iconify/vue";
 import tinyEditor from "@/components/tiny-editor/index.vue";
 import ShadowHtml from "@/components/shadow-html/index.vue";
+import SignatureTemplateDialog from "@/components/signature-template-dialog/index.vue";
+import {parseTemplateJson, serializeTemplateData} from "@/utils/signature-template.js";
 import {resetPassword, userDelete, updatePreferences, blockList, blockAdd, blockDelete, getAutoReply, setAutoReply} from "@/request/my.js";
 import {signatureList, signatureAdd, signatureSet, signatureDelete} from "@/request/signature.js";
 import {useUserStore} from "@/store/user.js";
@@ -374,6 +387,7 @@ const selectedSignatureId = ref(null)
 const sigEditorRef = ref(null)
 const sigEditorDefValue = ref('')
 const editingSignatureContent = ref('')
+const sigManualDirty = ref(false)
 const signatureLoading = ref(false)
 const showSigPreview = ref(false)
 const sigNameDialogShow = ref(false)
@@ -381,6 +395,7 @@ const sigNameDialogMode = ref('create')
 const sigNameTargetId = ref(null)
 const sigNameInput = ref('')
 const sigNameSaving = ref(false)
+const sigTemplateDialogRef = ref(null)
 const autoReplyLoading = ref(false)
 const autoReplyForm = reactive({
   enabled: 0,
@@ -393,6 +408,12 @@ const autoReplyForm = reactive({
 const activeSignature = computed(() =>
   signatures.value.find(s => s.signatureId === selectedSignatureId.value) || null
 )
+
+const activeSignatureTemplate = computed(() =>
+  activeSignature.value?.templateJson ? parseTemplateJson(activeSignature.value.templateJson) : null
+)
+
+const activeSignatureHasTemplate = computed(() => Boolean(activeSignatureTemplate.value))
 
 const signatureBytes = computed(() =>
   textEncoder.encode(String(editingSignatureContent.value || '')).byteLength
@@ -441,6 +462,7 @@ async function loadSignaturesAndAccounts() {
 function selectSignature(sig) {
   selectedSignatureId.value = sig.signatureId;
   const html = sig.content || '';
+  sigManualDirty.value = false;
   editingSignatureContent.value = html;
   sigEditorDefValue.value = html;
   nextTick(() => {
@@ -448,8 +470,11 @@ function selectSignature(sig) {
   });
 }
 
-function onSigEditorChange(content) {
+function onSigEditorChange(content, _text, isProgrammatic = false) {
   editingSignatureContent.value = content || '';
+  if (!isProgrammatic) {
+    sigManualDirty.value = true;
+  }
 }
 
 function openCreateSignature() {
@@ -537,12 +562,20 @@ async function saveActiveSignature() {
 
   signatureLoading.value = true;
   try {
-    const updated = await signatureSet({
+    const payload = {
       signatureId: activeSignature.value.signatureId,
       name: activeSignature.value.name,
       content
-    });
+    };
+    if (activeSignatureTemplate.value && sigManualDirty.value) {
+      payload.templateJson = serializeTemplateData(activeSignatureTemplate.value, true);
+    }
+    const updated = await signatureSet(payload);
     activeSignature.value.content = updated.content;
+    if (updated.templateJson !== undefined) {
+      activeSignature.value.templateJson = updated.templateJson;
+    }
+    sigManualDirty.value = false;
     editingSignatureContent.value = updated.content;
     sigEditorDefValue.value = updated.content;
     ElMessage({
@@ -552,6 +585,97 @@ async function saveActiveSignature() {
     });
   } finally {
     signatureLoading.value = false;
+  }
+}
+
+function openCreateFromTemplate() {
+  if (signatures.value.length >= MAX_SIG_COUNT) {
+    ElMessage({
+      message: t('signatureLimitMsg'),
+      type: 'error',
+      plain: true,
+    });
+    return;
+  }
+  const defaultEmail = signatureAccounts.value[0]?.email || userStore.user.account?.email || userStore.user.email || '';
+  sigTemplateDialogRef.value?.openCreate({ email: defaultEmail });
+}
+
+function openEditWithTemplate() {
+  if (!activeSignature.value || !activeSignatureTemplate.value) return;
+  const defaultEmail = signatureAccounts.value[0]?.email || userStore.user.account?.email || userStore.user.email || '';
+  sigTemplateDialogRef.value?.openEdit(activeSignature.value, defaultEmail);
+}
+
+async function handleTemplateApply(payload) {
+  if (payload.mode === 'create') {
+    if (signatures.value.length >= MAX_SIG_COUNT) {
+      ElMessage({
+        message: t('signatureLimitMsg'),
+        type: 'error',
+        plain: true,
+      });
+      return;
+    }
+    sigTemplateDialogRef.value?.setSaving(true);
+    try {
+      const created = await signatureAdd({
+        name: payload.name,
+        content: payload.content,
+        templateJson: payload.templateJson
+      });
+      signatures.value.push(created);
+      selectSignature(created);
+      sigTemplateDialogRef.value?.close();
+      ElMessage({
+        message: t('saveSuccessMsg'),
+        type: 'success',
+        plain: true,
+      });
+    } finally {
+      sigTemplateDialogRef.value?.setSaving(false);
+    }
+    return;
+  }
+
+  const target = signatures.value.find(s => s.signatureId === payload.signatureId);
+  if (!target) return;
+
+  const parsedTpl = parseTemplateJson(target.templateJson);
+  const hasManualEdits = Boolean(parsedTpl?.manualEdited) || (target.signatureId === selectedSignatureId.value && sigManualDirty.value);
+
+  if (hasManualEdits) {
+    try {
+      await ElMessageBox.confirm(t('overwriteManualSignatureConfirm'), {
+        confirmButtonText: t('confirm'),
+        cancelButtonText: t('cancel'),
+        type: 'warning'
+      });
+    } catch (_) {
+      return;
+    }
+  }
+
+  sigTemplateDialogRef.value?.setSaving(true);
+  try {
+    const updated = await signatureSet({
+      signatureId: target.signatureId,
+      name: payload.name,
+      content: payload.content,
+      templateJson: payload.templateJson
+    });
+    target.name = updated.name;
+    target.content = updated.content;
+    target.templateJson = updated.templateJson;
+    selectSignature(target);
+    sigTemplateDialogRef.value?.close();
+    ElMessage({
+      message: t('saveSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+  } finally {
+    sigTemplateDialogRef.value?.setSaving(false);
   }
 }
 
@@ -1103,6 +1227,16 @@ function submitPwd() {
   min-height: 26px !important;
 }
 
+.sig-create-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  .el-button + .el-button {
+    margin-left: 0;
+  }
+}
+
 .sig-create-btn {
   width: 100%;
   justify-content: center;
@@ -1148,6 +1282,7 @@ function submitPwd() {
 .sig-footer-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

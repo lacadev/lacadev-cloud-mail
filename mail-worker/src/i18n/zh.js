@@ -87,6 +87,8 @@ const zh = {
 	signatureContentTooLarge: '签名内容不能超过 200 KB',
 	signatureLimit: '每个用户最多创建 20 个签名',
 	signatureNotFound: '签名不存在',
+	invalidSignatureTemplate: '签名模板数据无效',
+	signatureTemplateTooLarge: '签名模板数据不能超过 20 KB',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",

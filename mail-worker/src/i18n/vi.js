@@ -87,6 +87,8 @@ const vi = {
 	signatureContentTooLarge: 'Nội dung chữ ký không được vượt quá 200 KB',
 	signatureLimit: 'Tối đa 20 chữ ký cho mỗi tài khoản',
 	signatureNotFound: 'Không tìm thấy chữ ký',
+	invalidSignatureTemplate: 'Dữ liệu mẫu chữ ký không hợp lệ',
+	signatureTemplateTooLarge: 'Dữ liệu mẫu chữ ký không được vượt quá 20 KB',
 	perms: {
 		"邮件": "Thư",
 		"邮件发送": "Gửi thư",

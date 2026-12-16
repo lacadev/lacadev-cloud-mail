@@ -498,3 +498,52 @@ Cần duyệt: không có
 Việc chủ dự án phải tự làm: giữ nguyên như round 1 (gọi `POST /api/init` với `x-init-secret` sau khi deploy).
 
 
+## PHASE 7 READY FOR REVIEW
+Thời gian: 2026-12-16 11:20
+Đã làm: 7.2, 7.3, 7.4, 7.5 (bỏ qua 7.1 theo chỉ dẫn vì Claude đã làm xong; giữ nguyên toàn bộ `fixCssWideKeywords`, bộ lọc `PreInit` trong `tiny-editor` và test 7.1).
+Chưa làm / lệch plan (lý do): Không có.
+File đã sửa:
+- mail-worker/src/entity/signature.js
+- mail-worker/src/init/init.js
+- mail-worker/src/service/signature-service.js
+- mail-worker/src/i18n/en.js
+- mail-worker/src/i18n/vi.js
+- mail-worker/src/i18n/zh.js
+- mail-vue/src/components/tiny-editor/index.vue
+- mail-vue/src/views/setting/index.vue
+- mail-vue/src/i18n/en.js
+- mail-vue/src/i18n/vi.js
+- mail-vue/src/i18n/zh.js
+File mới:
+- mail-vue/src/utils/signature-template.js
+- mail-vue/src/components/signature-template-dialog/index.vue
+- mail-worker/test/phase7-signature-upgrade.spec.js
+Migration mới: `v3_6DB` trong `mail-worker/src/init/init.js` (idempotent):
+- Thêm cột `template_json TEXT DEFAULT NULL` vào bảng `signature`.
+Key i18n mới:
+- Backend (`mail-worker/src/i18n/{en,vi,zh}.js`): `invalidSignatureTemplate`, `signatureTemplateTooLarge`.
+- Frontend (`mail-vue/src/i18n/{en,vi,zh}.js`): `createFromTemplate`, `editWithTemplate`, `signatureNameLabel`, `templateLayout`, `layoutSidebar`, `layoutStacked`, `layoutCompact`, `accentColor`, `fontSize`, `fontSmall`, `fontMedium`, `avatarOrLogo`, `uploadLogo`, `contactInfo`, `fullName`, `jobTitle`, `company`, `phone`, `website`, `address`, `socialLinks`, `templatePreviewHint`, `useThisTemplate`, `invalidImageFile`, `emptyTemplateFieldsMsg`, `signatureTemplateTooLargeMsg`, `overwriteManualSignatureConfirm` (0 ký tự `@` chưa escape).
+Chi tiết thực hiện:
+- **7.2 Dán / sửa mã HTML (`mail-vue/src/components/tiny-editor/index.vue`):**
+  - Bật plugin `code` trong chế độ `compact`, thêm nút `HTML` (`htmlcode`, mở hộp thoại `mceCodeEditor`).
+  - Giữ nguyên bộ lọc `PreInit` (`fixCssWideKeywords`) để mã dán qua hộp HTML cũng được sửa `border-style`/`border-color: initial ...`; phát sự kiện `change` khi lưu `SetContent` (`e.source_view`) để bộ đếm KB và xem trước cập nhật tức thì; nội dung khi lưu vẫn đi qua `sanitizeSignatureHtml` (server) và DOMPurify (xem trước/soạn thư).
+- **7.3 Sửa bảng trong trình soạn chữ ký (`mail-vue/src/components/tiny-editor/index.vue`):**
+  - Bật plugin `table` trong chế độ `compact` với các nút `table tableprops tablecellprops` và `table_toolbar` ngữ cảnh gồm `tableprops`/`tablecellprops`.
+  - Bật `table_advtab`, `table_cell_advtab`, `table_row_advtab`, tắt `table_resize_bars: false` để tránh vỡ bố cục bảng lồng nhau, mở `extended_valid_elements` giữ nguyên `bgcolor`, `width`, `cellpadding`, `cellspacing`, `border`, `valign`, `style`, và giữ `toolbar_mode: 'wrap'` cho màn 375px.
+- **7.4 Trình tạo chữ ký theo mẫu (`signature-template.js`, `signature-template-dialog/index.vue`, `views/setting/index.vue`, `signature-service.js`, `init.js`):**
+  - Backend: cột `signature.template_json` (migration `v3_6DB`), kiểm tra schema nghiêm ngặt trong `validateTemplateJson` (chỉ nhận các trường cho phép, kiểm định `layout` ∈ `A|B|C`, `fontSize` ∈ `small|medium`, `accentColor` hex `#rrggbb`, `avatar` chỉ ảnh raster `data:image/*`, chặn `javascript:`/`vbscript:`/`data:` ở URL và mạng xã hội, giới hạn tối đa 20 KB), bảo toàn quyền sở hữu theo `userId`.
+  - Bộ sinh HTML (`mail-vue/src/utils/signature-template.js`): 3 bố cục A (logo trái + thanh ngăn dọc `width="1"` có cả `border-left` lẫn `bgcolor` + thông tin phải), B (xếp dọc + thanh ngang màu nhấn), C (gọn 2 dòng); chỉ dùng `<table>` lồng nhau, style inline, thuộc tính `width`, không class/`<style>`/flex/grid/SVG.
+  - 7 icon mạng xã hội (Facebook, Instagram, YouTube, LinkedIn, X, TikTok, GitHub) vẽ từ path SVG của Simple Icons (CC0 1.0 Universal, có ghi nguồn trong comment) ra PNG 24px qua `<canvas>` và nhúng base64; ảnh logo/avatar tải lên được thu nhỏ phía trình duyệt ≤ 160px cạnh dài và nén PNG/JPEG gọn nhẹ.
+  - UI Cài đặt: nút **Tạo từ mẫu** cạnh **Tạo chữ ký**, hộp thoại 2 cột (trái form, phải xem trước qua DOMPurify + bộ đếm `/ 200 KB`; 375px xếp chồng, xem trước ở dưới); nút **Sửa bằng mẫu** hiện với chữ ký có `template_json`; đánh dấu sửa thủ công và hỏi xác nhận trước khi ghi đè nếu người dùng đã sửa tay HTML.
+- **7.5 Test (`mail-worker/test/phase7-signature-upgrade.spec.js`):**
+  - Kiểm tra migration `v3_6DB` idempotent; HTML cả 3 bố cục A/B/C qua `sanitizeSignatureHtml` giữ nguyên `border-left`, `bgcolor`, `width`, ảnh PNG base64 và không có class/`<style>`/SVG/flex; chặn `template_json` sai schema và vượt 20 KB; cách ly sở hữu `template_json`; gửi thư nội bộ có logo + 3 icon mạng xã hội giữ nguyên thanh ngăn và chuyển ảnh sang `{{domain}}attachments/...` kèm bản ghi `EMBED` cho người nhận.
+Kiểm tra:
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 6 passed (6) | Tests 55 passed (55)` (`index.spec.js`: 6, `phase1-security.spec.js`: 21, `phase3-mailbox.spec.js`: 11, `phase4-compose.spec.js`: 7, `phase6-signature.spec.js`: 7 — gồm test 7.1, `phase7-signature-upgrade.spec.js`: 3)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.87s`
+- Kiểm tra tĩnh: 0 ký tự `@` chưa escape trong `mail-vue/src/i18n/{en,vi,zh}.js`; 0 `v-perm` trên `<el-tooltip>`.
+Cần duyệt: không có (không cài thêm package, không xoá file).
+Việc chủ dự án phải tự làm:
+1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_6DB` (thêm cột `signature.template_json`).
+
+
+
