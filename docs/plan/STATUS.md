@@ -546,4 +546,29 @@ Việc chủ dự án phải tự làm:
 1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_6DB` (thêm cột `signature.template_json`).
 
 
+## PHASE 7 FOLLOW-UP READY FOR REVIEW
+Thời gian: 2026-12-16 11:42
+Đã làm: Sửa N1, N2, N3 theo ghi chú trong `docs/plan/REVIEW.md` mục `PHASE 7 APPROVED`.
+Chưa làm / lệch plan (lý do): Không có.
+File đã sửa:
+- mail-vue/src/components/signature-template-dialog/index.vue
+- mail-vue/src/style.css
+File mới: không có
+Migration mới: không có
+Key i18n mới: không có
+Chi tiết sửa:
+- **N1 (`mail-vue/src/components/signature-template-dialog/index.vue`):**
+  - Thêm viền `1px solid var(--el-border-color)` cho `.tpl-swatch` để ô màu nhấn đen (`#18181b`) hiển thị rõ trên nền dark mode; trạng thái `.is-active` có viền ngoài `2px solid var(--el-text-color-primary)` kèm vòng tách trong `box-shadow: 0 0 0 2px var(--el-bg-color) inset`.
+- **N2 (`mail-vue/src/style.css`):**
+  - Đặt `--el-radio-button-checked-text-color: #18181b` trên `.dark .el-radio-button` và bổ sung selector `.dark .el-radio-button.is-active .el-radio-button__original-radio:not(:disabled) + .el-radio-button__inner` để nút radio đang chọn trong dark mode luôn có chữ tối `#18181b` tương phản cao trên nền nhấn sáng.
+- **N3 (`mail-vue/src/components/signature-template-dialog/index.vue`):**
+  - Thêm `append-to-body` vào `<el-dialog class="sig-tpl-dialog">` để lớp phủ và hộp thoại "Tạo từ mẫu" / "Sửa bằng mẫu" render trực tiếp trên `<body>` với `z-index` của Element Plus (2001+), nằm hoàn toàn phía trên nút soạn thư nổi `.compose-fab` (`z-index: 90`) ở màn 375px.
+Kiểm tra:
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 8.93s`
+- Backend (`mail-worker`) không có thay đổi nào (`6 files / 55 tests pass`).
+Cần duyệt: không có
+Việc chủ dự án phải tự làm: giữ nguyên như Phase 7 (`POST /api/init` sau khi deploy).
+
+
+
 

@@ -390,7 +390,11 @@ html:root {
 .dark .el-radio__input.is-checked .el-radio__inner::after {
     background-color: #18181b;
 }
+.dark .el-radio-button {
+    --el-radio-button-checked-text-color: #18181b;
+}
 .dark .el-radio-button__original-radio:checked + .el-radio-button__inner,
+.dark .el-radio-button.is-active .el-radio-button__original-radio:not(:disabled) + .el-radio-button__inner,
 .dark .el-radio-button.is-active .el-radio-button__inner {
     color: #18181b;
 }

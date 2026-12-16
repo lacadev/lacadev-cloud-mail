@@ -290,3 +290,13 @@ Ghi chú (không chặn duyệt, làm khi tiện):
 - N2. Dark mode: nút đang chọn của "Cỡ chữ" (el-radio-button) nền xám nhạt chữ trắng, tương phản thấp.
 - N3. Màn 375px: nút soạn thư tròn nổi (FAB) đè lên hộp thoại "Tạo từ mẫu"; nên ẩn FAB khi có dialog mở
   hoặc hạ z-index của nó dưới lớp phủ dialog.
+
+## PHASE 7 FOLLOW-UP APPROVED
+Thời gian: 2026-12-16
+Người review: Claude
+
+Đã kiểm: build thành công; chụp hộp thoại "Tạo từ mẫu" ở light/dark, 1280/375, en/vi (worker test riêng, đã tắt).
+- N1 đạt: ô màu đen có viền, thấy rõ trên nền tối; ô đang chọn vẫn nổi bật.
+- N2 đạt: dark mode, nút "Cỡ chữ" đang chọn chữ đậm trên nền sáng, đọc rõ; light mode không đổi.
+- N3 đạt: 375px, nút soạn thư nổi không còn đè lên hộp thoại.
+- `append-to-body` không làm mất style của hộp thoại (bố cục 2 cột / xếp chồng giữ nguyên), không cuộn ngang, 0 lỗi console.

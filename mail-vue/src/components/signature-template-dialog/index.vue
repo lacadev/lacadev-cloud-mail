@@ -4,6 +4,7 @@
       :title="mode === 'edit' ? $t('editWithTemplate') : $t('createFromTemplate')"
       class="sig-tpl-dialog"
       top="4vh"
+      append-to-body
       destroy-on-close
   >
     <div class="tpl-grid">
@@ -528,12 +529,14 @@ defineExpose({
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 2px solid transparent;
+  border: 1px solid var(--el-border-color);
   cursor: pointer;
   padding: 0;
+  transition: transform 0.12s ease, border-color 0.12s ease;
 
   &.is-active {
-    border-color: var(--el-text-color-primary);
+    border: 2px solid var(--el-text-color-primary);
+    box-shadow: 0 0 0 2px var(--el-bg-color) inset;
     transform: scale(1.1);
   }
 }
