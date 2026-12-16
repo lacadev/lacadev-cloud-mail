@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import {fixCssWideKeywords} from '@/utils/css-fix.js'
 
 // Email bodies are untrusted: everything rendered from them goes through here
 const FORBID_TAGS = ['form', 'input', 'button', 'textarea', 'select', 'option', 'base', 'meta', 'link']
@@ -66,6 +67,10 @@ export function sanitizeSignatureHtml(html) {
     ) {
       img.removeAttribute('src')
     }
+  })
+
+  container.querySelectorAll('[style]').forEach(el => {
+    el.setAttribute('style', fixCssWideKeywords(el.getAttribute('style')))
   })
 
   return container.innerHTML

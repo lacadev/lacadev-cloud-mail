@@ -77,6 +77,32 @@ function isSafeImgSrc(val) {
 	);
 }
 
+// CSS-wide keywords (initial, inherit, unset, revert) are only valid as a whole value.
+// Chrome copies Gmail signatures as "border-style: initial solid initial initial",
+// which browsers reject, losing the divider. Replace each keyword with the
+// property's initial value so the declaration is valid in every mail client.
+const WIDE_KEYWORD = /^(initial|inherit|unset|revert|revert-layer)$/i;
+
+function initialValueFor(prop) {
+	if (/^border(-(top|right|bottom|left))?-style$/.test(prop)) return 'none';
+	if (/^border(-(top|right|bottom|left))?-color$/.test(prop)) return 'currentcolor';
+	if (/^border(-(top|right|bottom|left))?-width$/.test(prop)) return 'medium';
+	if (/^border-radius$/.test(prop)) return '0';
+	if (/^(margin|padding)$/.test(prop)) return '0';
+	return null;
+}
+
+export function fixCssWideKeywords(decl) {
+	const i = decl.indexOf(':');
+	if (i < 0) return decl;
+	const prop = decl.slice(0, i).trim().toLowerCase();
+	const tokens = decl.slice(i + 1).trim().split(/\s+/);
+	if (tokens.length < 2 || !tokens.some(t => WIDE_KEYWORD.test(t))) return decl;
+	const def = initialValueFor(prop);
+	if (!def) return decl;
+	return `${decl.slice(0, i)}: ${tokens.map(t => (WIDE_KEYWORD.test(t) ? def : t)).join(' ')}`;
+}
+
 function sanitizeStyle(styleVal) {
 	if (!styleVal) return '';
 	const parts = String(styleVal).split(';');
@@ -87,7 +113,7 @@ function sanitizeStyle(styleVal) {
 		if (DANGEROUS_STYLE_REGEX.test(trimmed)) {
 			continue;
 		}
-		kept.push(trimmed);
+		kept.push(fixCssWideKeywords(trimmed));
 	}
 	return kept.join('; ');
 }

@@ -11,6 +11,7 @@ import loading from "@/components/loading/index.vue";
 import {useI18n} from 'vue-i18n'
 import {useUiStore} from '@/store/ui.js'
 import {useSettingStore} from '@/store/setting.js'
+import {fixCssWideKeywords} from '@/utils/css-fix.js'
 
 defineExpose({
   clearEditor,
@@ -145,6 +146,13 @@ function initEditor() {
     paste_remove_styles_if_webkit: false,
     setup: (ed) => {
       editor.value = ed;
+      // Repair declarations like "border-style: initial solid initial initial" that
+      // Chrome produces when copying Gmail signatures (runs on paste and setContent)
+      ed.on('PreInit', () => {
+        ed.parser.addAttributeFilter('style', nodes => {
+          nodes.forEach(node => node.attr('style', fixCssWideKeywords(node.attr('style'))));
+        });
+      });
       ed.on('init', () => {
         const initialHtml = pendingContent !== null ? pendingContent : props.defValue;
         pendingContent = null;

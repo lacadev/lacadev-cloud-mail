@@ -374,3 +374,19 @@ describe('Phase 6 Gmail-Style Email Signatures', () => {
 		});
 	});
 });
+
+describe('Signature CSS repair (Gmail paste divider)', () => {
+	it('replaces CSS-wide keywords inside multi-value border declarations', () => {
+		const pasted = '<table><tr><td style="padding: 0px 7px 0px 0px; border-width: 0px 3px 0px 0px; border-color: initial #333333 initial initial; border-style: initial solid initial initial">logo</td></tr></table>';
+		const cleaned = sanitizeSignatureHtml(pasted);
+		expect(cleaned).toContain('border-style: none solid none none');
+		expect(cleaned).toContain('border-color: currentcolor #333333 currentcolor currentcolor');
+		expect(cleaned).toContain('border-width: 0px 3px 0px 0px');
+		expect(cleaned).not.toMatch(/initial/);
+	});
+
+	it('leaves a keyword used as the whole value untouched', () => {
+		const cleaned = sanitizeSignatureHtml('<td style="font-style: inherit; border: 0px">x</td>');
+		expect(cleaned).toContain('font-style: inherit');
+	});
+});
