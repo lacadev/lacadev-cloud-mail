@@ -258,3 +258,12 @@ N1 (không chặn) — Tooltip "Insert signature" của nút bút đè lên mụ
 (ảnh compose-menu). Ẩn tooltip khi menu đang mở, hoặc dùng `title` như các nút ⋯ (xem commit 077fdc4).
 N2 (không chặn) — Màn 375px: toolbar editor chữ ký bị cắt sau nút căn phải, nút link và ảnh phải vuốt
 ngang mới thấy. Cho toolbar xuống dòng (`toolbar_mode: 'wrap'`) khi `compact`.
+
+## PHASE 6 APPROVED
+Thời gian: 2026-12-16 09:15
+Đã kiểm: đọc diff vòng 2 (tiny-editor, write); build OK; chạy lại Playwright trên worker riêng.
+- R1 đạt: mở Cài đặt, bộ đếm hiện `0.3 KB / 200 KB`, Xem trước có nội dung (không còn "chữ ký trống").
+- N1 đạt: menu chữ ký mở, không còn tooltip đè "Manage signatures...".
+- N2 đạt: 375px toolbar chữ ký xuống 2 dòng, thấy đủ nút link và ảnh.
+- Hồi quy khung soạn thư (tiny-editor dùng chung): thư mới chèn `Work` có logo, đổi `Short` ↔ `Work`
+  luôn 1 khối, trả lời chèn `Short` phía trên trích dẫn; en/vi, 1280/375, dark không cuộn ngang, 0 lỗi console.

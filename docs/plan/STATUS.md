@@ -471,3 +471,30 @@ Cần duyệt: không có (không cài thêm package, không xoá file).
 Việc chủ dự án phải tự làm:
 1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_5DB` (tạo bảng `signature`, thêm cột `sig_new_id`/`sig_reply_id` và tự chuyển đổi chữ ký plain-text cũ sang bảng mới).
 
+
+## PHASE 6 READY FOR REVIEW (round 2)
+Thời gian: 2026-12-16 08:58
+Đã làm: Sửa R1 (bộ đếm KB và Xem trước sai khi mới mở trang Cài đặt), N1 (tooltip đè lên menu chữ ký trong khung soạn thư), và N2 (toolbar editor chữ ký xuống dòng trên màn 375px).
+Chưa làm / lệch plan (lý do): Không có.
+File đã sửa:
+- mail-vue/src/components/tiny-editor/index.vue
+- mail-vue/src/layout/write/index.vue
+File mới: không có
+Migration mới: không có
+Key i18n mới: không có
+Chi tiết sửa:
+- **R1 (`mail-vue/src/components/tiny-editor/index.vue`):**
+  - Lưu `pendingContent` khi `setContent`/`defValue`/`clearEditor` được gọi trước lúc TinyMCE hoàn tất `init` (`isInitialized.value === false`), không gọi `ed.setContent`/`ed.getContent` sớm và không emit `change('')` làm trắng `editingSignatureContent` và bộ đếm KB.
+  - Trong `ed.on('init')`: nạp `pendingContent ?? props.defValue`, đánh dấu `isInitialized.value = true`, và emit `change(content, text)` ngay sau khi nạp để bộ đếm KB và khung Xem trước luôn đồng bộ tức thì với nội dung thực trong editor.
+  - Cập nhật `getContent()` trả về `pendingContent ?? props.defValue` khi chưa `init`; cập nhật `destroyEditor()` reset `isInitialized.value = false`; đồng thời bảo toàn nội dung đang soạn vào `pendingContent` khi đổi chế độ sáng/tối hoặc ngôn ngữ.
+- **N1 (`mail-vue/src/layout/write/index.vue`):**
+  - Bỏ `<el-tooltip>` bọc nút cây bút `.att-sig` và chuyển sang thuộc tính gốc `:title="$t('insertSignature')"` (kèm `:aria-label`) giống các nút `⋯`, tránh popper tooltip đè lên mục "Quản lý chữ ký..." khi menu dropdown đang mở.
+- **N2 (`mail-vue/src/components/tiny-editor/index.vue`):**
+  - Đặt `toolbar_mode: props.compact ? 'wrap' : 'scrolling'` để toolbar gọn của trình soạn chữ ký tự động xuống dòng trên màn hình nhỏ 375px, hiển thị đầy đủ nút link và ảnh mà không cần vuốt ngang.
+Kiểm tra:
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.63s`
+- Backend (`mail-worker`) không có thay đổi nào so với round 1 (`Test Files 5 passed (5) | Tests 50 passed (50)`).
+Cần duyệt: không có
+Việc chủ dự án phải tự làm: giữ nguyên như round 1 (gọi `POST /api/init` với `x-init-secret` sau khi deploy).
+
+

@@ -85,11 +85,14 @@
           </div>
           <el-dropdown trigger="click" @command="handleSignatureCommand">
             <span class="sig-picker-wrap">
-              <el-tooltip :content="$t('insertSignature')" placement="top" :show-after="300">
-                <button type="button" class="att-sig" :aria-label="$t('insertSignature')">
-                  <Icon icon="mdi:draw-pen" width="22" height="22" />
-                </button>
-              </el-tooltip>
+              <button
+                  type="button"
+                  class="att-sig"
+                  :title="$t('insertSignature')"
+                  :aria-label="$t('insertSignature')"
+              >
+                <Icon icon="mdi:draw-pen" width="22" height="22" />
+              </button>
             </span>
             <template #dropdown>
               <el-dropdown-menu class="sig-dropdown-menu">

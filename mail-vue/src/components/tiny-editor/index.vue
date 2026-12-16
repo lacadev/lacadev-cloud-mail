@@ -47,6 +47,7 @@ const {locale} = useI18n()
 const emit = defineEmits(['change','focus']);
 const editor = shallowRef(null);
 const isInitialized = ref(false);
+let pendingContent = null;
 const editorRef = ref(null);
 const showLoading = ref(false);
 const uiStore = useUiStore();
@@ -61,12 +62,19 @@ onBeforeUnmount(() => {
 });
 
 watch(() => props.defValue, (newValue) => {
-  if (editor.value && editor.value.getContent() !== newValue) {
-    editor.value.setContent(newValue);
+  if (editor.value && isInitialized.value) {
+    if (editor.value.getContent() !== newValue) {
+      editor.value.setContent(newValue);
+    }
+  } else {
+    pendingContent = newValue;
   }
 });
 
 watch(() => [uiStore.dark, settingStore.lang], () => {
+  if (editor.value && isInitialized.value) {
+    pendingContent = editor.value.getContent();
+  }
   destroyEditor();
   initEditor();
 });
@@ -80,8 +88,11 @@ const language = computed(() => {
 })
 
 function clearEditor() {
-  if (editor.value) {
+  if (editor.value && isInitialized.value) {
+    pendingContent = null;
     editor.value.setContent('');
+  } else {
+    pendingContent = '';
   }
 }
 
@@ -119,7 +130,7 @@ function initEditor() {
     toolbar: props.compact
       ? 'bold italic forecolor fontsize | alignleft aligncenter alignright | link image'
       : 'bold emoticons forecolor backcolor italic fontsize | alignleft aligncenter alignright alignjustify | outdent indent |  bullist numlist | link image  | table code preview fullscreen',
-    toolbar_mode: 'scrolling',
+    toolbar_mode: props.compact ? 'wrap' : 'scrolling',
     font_size_formats: '8px 10px 12px 14px 16px 18px 24px 36px',
     emoticons_search: false,
     language: language.value,
@@ -131,8 +142,13 @@ function initEditor() {
     setup: (ed) => {
       editor.value = ed;
       ed.on('init', () => {
-        ed.setContent(props.defValue);
+        const initialHtml = pendingContent !== null ? pendingContent : props.defValue;
+        pendingContent = null;
+        ed.setContent(initialHtml || '');
         isInitialized.value = true;
+        const content = ed.getContent();
+        const text = ed.getContent({format: 'text'});
+        emit('change', content, text);
       });
       ed.on('input change undo redo', () => {
         const content = ed.getContent();
@@ -187,20 +203,28 @@ function focus() {
 }
 
 function getContent() {
-  return editor.value ? editor.value.getContent() : ''
+  if (editor.value && isInitialized.value) {
+    return editor.value.getContent();
+  }
+  return pendingContent !== null ? pendingContent : (props.defValue || '');
 }
 
 function setContent(html) {
-  if (editor.value) {
-    editor.value.setContent(html || '');
+  const next = html || '';
+  if (editor.value && isInitialized.value) {
+    pendingContent = null;
+    editor.value.setContent(next);
     const content = editor.value.getContent();
     const text = editor.value.getContent({format: 'text'});
     emit('change', content, text);
+  } else {
+    pendingContent = next;
   }
 }
 
 
 function destroyEditor() {
+  isInitialized.value = false;
   if (editor.value) {
     editor.value.destroy();
     editor.value = null;
