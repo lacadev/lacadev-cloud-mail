@@ -17,6 +17,14 @@
             </button>
           </el-tooltip>
 
+          <LabelPicker
+              v-if="canShowLabelPicker"
+              :email-ids="getSelectedMailsIds()"
+              :selected-emails="getSelectedMails()"
+              :expand-thread="Boolean(props.threadMode)"
+              @updated="handleLabelsUpdated"
+          />
+
           <slot name="selection-actions" :selected-ids="getSelectedMailsIds()" :clear-selection="clearSelection">
             <template v-if="allowBatch">
               <el-tooltip v-if="showUnread" :content="$t('markAsRead')" placement="bottom" :show-after="300">
@@ -193,6 +201,16 @@
                   <div class="email-text">
                     <span class="email-subject">
                       <span v-if="item.code" class="code-tag" @click.stop="copyCode(item.code)">[{{ t('codeLabel') }}{{ item.code }}]</span>
+                      <span v-if="item.labels && item.labels.length > 0" class="row-label-chips">
+                        <span
+                            v-for="lbl in item.labels.slice(0, 3)"
+                            :key="lbl.labelId"
+                            class="row-label-chip"
+                            :style="getLabelColorStyle(lbl.color)"
+                            :title="lbl.name"
+                        >{{ lbl.name }}</span>
+                        <span v-if="item.labels.length > 3" class="row-label-more">+{{ item.labels.length - 3 }}</span>
+                      </span>
                       <span class="subject-text">
                         <slot name="subject" :email="item" >
                           <template v-if="activeSearchQuery">
@@ -513,6 +531,8 @@
 import {Icon} from "@iconify/vue";
 import skeletonBlock from "@/components/email-scroll/skeleton/index.vue"
 import EmptyState from "@/components/empty-state/index.vue"
+import LabelPicker from "@/components/label-picker/index.vue"
+import { getLabelColorStyle, useLabelStore } from "@/store/label.js"
 import {computed, onActivated, reactive, ref, watch, nextTick, onMounted, onUnmounted } from "vue";
 import {useEmailStore} from "@/store/email.js";
 import {useUiStore} from "@/store/ui.js";
@@ -1269,6 +1289,19 @@ function getSelectedMailsIds() {
   return emailList.filter(item => item.checked).map(item => item.emailId);
 }
 
+function getSelectedMails() {
+  return emailList.filter(item => item.checked);
+}
+
+const canShowLabelPicker = computed(() =>
+  !['all-email', 'draft', 'scheduled'].includes(props.type)
+);
+
+function handleLabelsUpdated() {
+  clearSelection();
+  refreshList();
+}
+
 function getSelectedDraftsIds() {
   return emailList.filter(item => item.checked).map(item => item.draftId);
 }
@@ -2019,6 +2052,39 @@ function loadData() {
   color: var(--el-text-color-primary);
   padding: 0 2px;
   border-radius: 2px;
+}
+
+.row-label-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 6px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.row-label-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-label-more {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--laca-label-gray);
+  background: var(--laca-label-gray-bg);
 }
 
 .unread {

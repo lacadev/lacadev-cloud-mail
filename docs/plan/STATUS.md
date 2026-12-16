@@ -570,5 +570,78 @@ Cần duyệt: không có
 Việc chủ dự án phải tự làm: giữ nguyên như Phase 7 (`POST /api/init` sau khi deploy).
 
 
+## PHASE 8 READY FOR REVIEW
+Thời gian: 2026-12-16 15:09
+Đã làm: 8.1, 8.2, 8.3
+Chưa làm / lệch plan (lý do): Không có.
+File đã sửa:
+- mail-worker/src/init/init.js
+- mail-worker/src/hono/webs.js
+- mail-worker/src/service/email-service.js
+- mail-worker/src/service/star-service.js
+- mail-worker/src/email/email.js
+- mail-worker/src/i18n/en.js
+- mail-worker/src/i18n/vi.js
+- mail-worker/src/i18n/zh.js
+- mail-vue/src/style.css
+- mail-vue/src/request/email.js
+- mail-vue/src/router/index.js
+- mail-vue/src/layout/aside/index.vue
+- mail-vue/src/components/email-scroll/index.vue
+- mail-vue/src/views/content/index.vue
+- mail-vue/src/views/trash/index.vue
+- mail-vue/src/views/spam/index.vue
+- mail-vue/src/views/setting/index.vue
+- mail-vue/src/i18n/en.js
+- mail-vue/src/i18n/vi.js
+- mail-vue/src/i18n/zh.js
+- docs/deploy.md
+File mới:
+- mail-worker/src/entity/label.js
+- mail-worker/src/entity/email-label.js
+- mail-worker/src/entity/filter-rule.js
+- mail-worker/src/service/label-service.js
+- mail-worker/src/api/label-api.js
+- mail-worker/src/service/filter-rule-service.js
+- mail-worker/src/api/filter-rule-api.js
+- mail-worker/test/phase8-labels-filters.spec.js
+- mail-vue/src/request/label.js
+- mail-vue/src/request/filter-rule.js
+- mail-vue/src/store/label.js
+- mail-vue/src/components/label-picker/index.vue
+- mail-vue/src/views/label/index.vue
+- mail-vue/src/components/filter-rule-dialog/index.vue
+Migration mới: `v3_7DB` trong `mail-worker/src/init/init.js` (idempotent):
+- Tạo bảng `label` (`label_id`, `user_id`, `name`, `color`, `sort`, `create_time`, `UNIQUE(user_id, name)`) + index `idx_label_user`.
+- Tạo bảng nối `email_label` (`email_id`, `label_id`, `user_id`, `PRIMARY KEY(email_id, label_id)`) + index `idx_email_label_user_label`.
+- Tạo bảng `filter_rule` (`rule_id`, `user_id`, `name`, `enabled`, `sort`, `match_json`, `action_json`, `create_time`) + index `idx_filter_rule_user`.
+Key i18n mới:
+- Backend (`mail-worker/src/i18n/{en,vi,zh}.js`): `emptyLabelName`, `labelNameTooLong`, `invalidLabelColor`, `labelLimit`, `labelNameExists`, `labelNotFound`, `emptyFilterRuleName`, `filterRuleNameTooLong`, `filterRuleLimit`, `invalidFilterRule`, `filterRuleValueTooLong`, `emptyFilterRuleCondition`, `emptyFilterRuleAction`, `filterRuleNotFound`.
+- Frontend (`mail-vue/src/i18n/{en,vi,zh}.js`): `labels`, `createLabel`, `editLabel`, `renameOrColor`, `labelColor`, `labelNamePlaceholder`, `emptyLabelNameMsg`, `labelNameTooLongMsg`, `labelLimitMsg`, `deleteLabelConfirm`, `applyLabels`, `searchLabels`, `noLabelsFound`, `createNewLabel`, `create`, `apply`, `labelsUpdatedMsg`, `removeLabel`, `emptyLabelTitle`, `emptyLabelDesc`, `filterByLabel`, `filterMessagesLikeThese`, `filterRules`, `addFilterRule`, `editFilterRule`, `noFilterRules`, `filterRuleName`, `filterRuleNamePlaceholder`, `filterRuleLimitMsg`, `deleteFilterRuleConfirm`, `filterMatchTitle`, `filterMatchAllHint`, `filterAccountScope`, `allAddresses`, `filterFromContains`, `filterFromPlaceholder`, `filterToContains`, `filterToPlaceholder`, `filterSubjectContains`, `filterSubjectPlaceholder`, `filterBodyContains`, `filterBodyPlaceholder`, `filterBodyShort`, `filterHasAttachment`, `testFilterRule`, `filterTestResult`, `filterActionTitle`, `filterApplyLabels`, `selectLabelsPlaceholder`, `filterMarkRead`, `filterStar`, `filterMoveToSpam`, `filterMoveToTrash`, `filterForwardTo`, `filterForwardPlaceholder`, `filterStopProcessing`, `emptyFilterRuleNameMsg`, `emptyFilterRuleConditionMsg`, `emptyFilterRuleActionMsg`, `moveUp`, `moveDown` (0 ký tự `@` chưa escape).
+Chi tiết thực hiện:
+- **8.1 Sửa 2 lỗi Spam (`mail-worker/src/service/email-service.js`):**
+  - `markSpam`: chỉ chuyển các thư nhận (`type === RECEIVE`) trong hội thoại sang `spam`; thư do chính user gửi giữ nguyên thư mục và vẫn hiển thị trong hội thoại.
+  - `blockSender` & `unblockSender`: bỏ fallback `sourceRows = ownedRows`; không có thư nhận thì không chặn ai; đối chiếu bảng `account` của user để **không bao giờ chặn địa chỉ của chính user**.
+- **8.2 Nhãn kiểu Gmail:**
+  - Backend: API `/label/list` (kèm `unreadCount`), `/label/add`, `/label/set`, `/label/delete`, `/label/assign` (hỗ trợ `expandThread`, kiểm chặt `user_id` cả trên nhãn lẫn thư, tối đa 50 nhãn/user, tên ≤ 40 ký tự, 8 khoá màu cố định).
+  - Lọc thư theo `labelId` trong `/email/list`, `/email/trash`, `/email/spam`, `/email/search` (kết hợp tìm kiếm và Thùng rác/Spam); đính kèm `labels` vào mọi danh sách thư & `star/list`; dọn `email_label` khi xoá vĩnh viễn (`permanentDelete`, `purgeExpiredTrash`, `physicsDelete`, `physicsDeleteUserIds`).
+  - Frontend: 8 cặp token `--laca-label-<màu>` / `--laca-label-<màu>-bg` (sáng + tối, đạt tương phản ≥ 4.5:1) trong `style.css`; mục **Nhãn** ở menu trái (chấm màu, tên, số chưa đọc, `+` tạo mới, menu `⋯` sửa/xoá có xác nhận, cuộn gọn); trang `/label/:labelId`; tối đa 3 chip nhãn + `+n` trên dòng thư; đủ nhãn kèm `×` gỡ nhanh trong khung đọc; popover **Gắn nhãn** (tick + tìm + tạo nhãn mới) ở thanh chọn nhiều thư và khung đọc thư (không dùng `el-tooltip` trong trigger dropdown/popover).
+- **8.3 Quy tắc lọc cho từng user:**
+  - Backend: API `/filterRule/list`, `/filterRule/add`, `/filterRule/set`, `/filterRule/reorder`, `/filterRule/delete`, `/filterRule/test` (đếm số thư khớp trong 50 thư gần nhất, không áp hành động). Tối đa 30 quy tắc/user, chuỗi ≤ 200 ký tự, so sánh không phân biệt hoa thường (không dùng regex user nhập), kiểm quyền sở hữu `labelIds` & `accountId`.
+  - Thực thi quy tắc trong `mail-worker/src/email/email.js` (và thư nội bộ `HandleOnSiteEmail`) sau khi lưu thư và sau bước chặn người gửi, theo `sort`, lỗi từng quy tắc chỉ ghi log không làm mất thư; hỗ trợ gắn nhãn, đánh dấu đã đọc, gắn sao, chuyển Spam/Thùng rác, dừng xét quy tắc sau, và chuyển tiếp qua `emailService.send` (kiểm quyền `email:send` của role + tính hạn mức gửi + bỏ qua nếu spam/auto-submitted/`List-Id`/`Precedence: bulk`/tự gửi vòng).
+  - Đã ghi chú trong `docs/deploy.md` mục 6 về yêu cầu xác minh địa chỉ đích với Cloudflare Send Email.
+  - Frontend: khối **Quy tắc lọc** trong Cài đặt (bật/tắt, lên/xuống đổi thứ tự, sửa, xoá, hộp thoại 2 phần Khi thư khớp / Thì làm + nút Thử với thư gần đây); mục **Lọc thư giống thế này** trong menu `⋯` ở khung đọc thư tự mở hộp thoại điền sẵn người gửi.
+Kiểm tra:
+- `esbuild` kiểm tra cú pháp 15 file backend mới/sửa: `PHASE8_BACKEND_ESBUILD_OK`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 7 passed (7) | Tests 61 passed (61)` (`index.spec.js`: 6, `phase1-security.spec.js`: 21, `phase3-mailbox.spec.js`: 11, `phase4-compose.spec.js`: 7, `phase6-signature.spec.js`: 7, `phase7-signature-upgrade.spec.js`: 3, `phase8-labels-filters.spec.js`: 6)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.36s`
+- Kiểm tra tĩnh: 0 ký tự `@` chưa escape trong `mail-vue/src/i18n/{en,vi,zh}.js`; 0 `v-perm` trên `<el-tooltip>`.
+Cần duyệt: không có (không cài thêm package, không xoá file).
+Việc chủ dự án phải tự làm:
+1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_7DB` (tạo các bảng `label`, `email_label`, `filter_rule`).
+2. Nếu dùng hành động chuyển tiếp trong Quy tắc lọc với Cloudflare Email Sending, đảm bảo địa chỉ đích đã được xác minh trong Cloudflare Email Routing (xem `docs/deploy.md` mục 6).
+
+
+
 
 

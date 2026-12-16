@@ -71,6 +71,16 @@ const routes = [
                     menu: true
                 }
             },
+            {
+                path: '/label/:labelId',
+                name: 'label',
+                component: () => import('@/views/label/index.vue'),
+                meta: {
+                    title: 'labels',
+                    name: 'label',
+                    menu: true
+                }
+            },
         ]
 
     },

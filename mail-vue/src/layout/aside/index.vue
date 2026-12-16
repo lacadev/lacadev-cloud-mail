@@ -47,6 +47,53 @@
           <Icon icon="mdi:trash-can-outline" width="20" height="20" />
           <span class="menu-name" style="margin-left: 21px">{{$t('trash')}}</span>
         </el-menu-item>
+
+        <!-- Labels section -->
+        <div class="labels-section">
+          <div class="labels-header">
+            <span class="labels-title">{{ $t('labels') }}</span>
+            <button
+                type="button"
+                class="label-add-btn"
+                :title="$t('createLabel')"
+                :aria-label="$t('createLabel')"
+                @click="openCreateLabel"
+            >
+              <Icon icon="material-symbols:add-rounded" width="16" height="16" />
+            </button>
+          </div>
+          <div v-if="labelStore.labels.length > 0" class="labels-list">
+            <div
+                v-for="lbl in labelStore.labels"
+                :key="lbl.labelId"
+                class="label-row"
+                :class="{ 'choose-item': isLabelActive(lbl.labelId) }"
+                @click="openLabel(lbl.labelId)"
+            >
+              <span class="label-dot" :style="{ backgroundColor: getLabelDotColor(lbl.color) }" />
+              <span class="label-name" :title="lbl.name">{{ lbl.name }}</span>
+              <span v-if="lbl.unreadCount > 0" class="label-unread">{{ lbl.unreadCount }}</span>
+              <el-dropdown trigger="click" @command="cmd => handleLabelMenu(cmd, lbl)" @click.stop>
+                <button
+                    type="button"
+                    class="label-more-btn"
+                    :title="$t('moreActions')"
+                    :aria-label="$t('moreActions')"
+                    @click.stop
+                >
+                  <Icon icon="mdi:dots-horizontal" width="15" height="15" />
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="edit">{{ $t('renameOrColor') }}</el-dropdown-item>
+                    <el-dropdown-item divided command="delete">{{ $t('delete') }}</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
+          </div>
+        </div>
+
         <el-menu-item @click="router.push({name: 'setting'})" index="setting"
                       :class="route.meta.name === 'setting' ? 'choose-item' : ''">
           <Icon icon="fluent:settings-48-regular" width="20" height="20" />
@@ -88,21 +135,154 @@
       </el-menu>
     </div>
   </el-scrollbar>
+
+  <el-dialog
+      v-model="labelDialogVisible"
+      :title="labelDialogMode === 'create' ? $t('createLabel') : $t('editLabel')"
+      class="label-edit-dialog"
+      append-to-body
+  >
+    <div class="label-dialog-body">
+      <el-input
+          v-model="labelForm.name"
+          :maxlength="40"
+          show-word-limit
+          :placeholder="$t('labelNamePlaceholder')"
+          @keyup.enter="submitLabelDialog"
+      />
+      <div class="label-color-section">
+        <span class="label-color-title">{{ $t('labelColor') }}</span>
+        <div class="label-color-swatches">
+          <button
+              v-for="c in LABEL_COLORS"
+              :key="c"
+              type="button"
+              class="label-swatch-btn"
+              :class="{ 'is-active': labelForm.color === c }"
+              :style="{ backgroundColor: getLabelDotColor(c) }"
+              :aria-label="c"
+              @click="labelForm.color = c"
+          />
+        </div>
+      </div>
+      <div class="label-dialog-footer">
+        <el-button size="small" @click="labelDialogVisible = false">{{ $t('cancel') }}</el-button>
+        <el-button size="small" type="primary" :loading="labelSaving" @click="submitLabelDialog">{{ $t('save') }}</el-button>
+      </div>
+    </div>
+  </el-dialog>
 </template>
 
 <script setup>
+import { onMounted, reactive, ref } from "vue";
 import router from "@/router/index.js";
 import { useRoute } from "vue-router";
+import { useI18n } from "vue-i18n";
 import {Icon} from "@iconify/vue";
 import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
+import {useEmailStore} from "@/store/email.js";
+import {LABEL_COLORS, getLabelDotColor, useLabelStore} from "@/store/label.js";
+import {labelAdd, labelDelete, labelSet} from "@/request/label.js";
 
+const { t } = useI18n();
 const settingStore = useSettingStore();
 const uiStore = useUiStore();
+const emailStore = useEmailStore();
+const labelStore = useLabelStore();
 const route = useRoute();
+
+const labelDialogVisible = ref(false);
+const labelDialogMode = ref('create');
+const labelSaving = ref(false);
+const labelForm = reactive({
+  labelId: null,
+  name: '',
+  color: 'blue'
+});
+
+onMounted(() => {
+  labelStore.refreshLabels();
+});
 
 function openSend() {
   uiStore.writerRef?.open();
+}
+
+function isLabelActive(id) {
+  return route.name === 'label' && Number(route.params.labelId) === Number(id);
+}
+
+function openLabel(id) {
+  router.push({ name: 'label', params: { labelId: id } });
+  if (window.innerWidth < 992) {
+    uiStore.asideShow = false;
+  }
+}
+
+function openCreateLabel() {
+  if (labelStore.labels.length >= 50) {
+    ElMessage({ message: t('labelLimitMsg'), type: 'error', plain: true });
+    return;
+  }
+  labelDialogMode.value = 'create';
+  labelForm.labelId = null;
+  labelForm.name = '';
+  labelForm.color = 'blue';
+  labelDialogVisible.value = true;
+}
+
+function handleLabelMenu(cmd, lbl) {
+  if (cmd === 'edit') {
+    labelDialogMode.value = 'edit';
+    labelForm.labelId = lbl.labelId;
+    labelForm.name = lbl.name;
+    labelForm.color = lbl.color || 'gray';
+    labelDialogVisible.value = true;
+    return;
+  }
+  if (cmd === 'delete') {
+    ElMessageBox.confirm(t('deleteLabelConfirm', { name: lbl.name }), {
+      confirmButtonText: t('confirm'),
+      cancelButtonText: t('cancel'),
+      type: 'warning'
+    }).then(async () => {
+      await labelDelete(lbl.labelId);
+      await labelStore.refreshLabels();
+      if (isLabelActive(lbl.labelId)) {
+        router.push({ name: 'email' });
+      }
+      emailStore.emailScroll?.refreshList?.();
+      ElMessage({ message: t('delSuccessMsg'), type: 'success', plain: true });
+    }).catch(() => {});
+  }
+}
+
+async function submitLabelDialog() {
+  const name = labelForm.name.trim();
+  if (!name) {
+    ElMessage({ message: t('emptyLabelNameMsg'), type: 'error', plain: true });
+    return;
+  }
+  if (name.length > 40) {
+    ElMessage({ message: t('labelNameTooLongMsg'), type: 'error', plain: true });
+    return;
+  }
+  labelSaving.value = true;
+  try {
+    if (labelDialogMode.value === 'create') {
+      await labelAdd({ name, color: labelForm.color });
+    } else {
+      await labelSet({ labelId: labelForm.labelId, name, color: labelForm.color });
+    }
+    await labelStore.refreshLabels();
+    emailStore.emailScroll?.refreshList?.();
+    emailStore.labelScroll?.refreshList?.();
+    labelDialogVisible.value = false;
+    ElMessage({ message: t('saveSuccessMsg'), type: 'success', plain: true });
+  } finally {
+    labelSaving.value = false;
+  }
 }
 
 </script>
@@ -243,4 +423,164 @@ function openSend() {
   border-right: 1px solid var(--laca-chrome-divider);
 }
 
+.labels-section {
+  margin: 12px 0 6px;
+}
+
+.labels-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px 4px 20px;
+}
+
+.labels-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--laca-chrome-label);
+  user-select: none;
+}
+
+.label-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--laca-chrome-fg-active);
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.labels-list {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.label-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.78);
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    color: var(--laca-chrome-fg-active);
+    background: rgba(255, 255, 255, 0.06);
+  }
+}
+
+.label-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.label-name {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+  user-select: none;
+}
+
+.label-unread {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.75);
+  flex-shrink: 0;
+}
+
+.label-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.14);
+  }
+}
+
+.label-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.label-color-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.label-color-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+}
+
+.label-color-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.label-swatch-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--el-border-color);
+  padding: 0;
+  cursor: pointer;
+
+  &.is-active {
+    border: 2px solid var(--el-text-color-primary);
+    box-shadow: 0 0 0 2px var(--el-bg-color) inset;
+    transform: scale(1.1);
+  }
+}
+
+.label-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+</style>
+
+<style lang="scss">
+.label-edit-dialog {
+  width: min(360px, calc(100vw - 24px)) !important;
+}
 </style>

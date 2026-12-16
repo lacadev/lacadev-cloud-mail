@@ -300,3 +300,31 @@ Người review: Claude
 - N2 đạt: dark mode, nút "Cỡ chữ" đang chọn chữ đậm trên nền sáng, đọc rõ; light mode không đổi.
 - N3 đạt: 375px, nút soạn thư nổi không còn đè lên hộp thoại.
 - `append-to-body` không làm mất style của hộp thoại (bố cục 2 cột / xếp chồng giữ nguyên), không cuộn ngang, 0 lỗi console.
+
+## PHASE 8 APPROVED
+Thời gian: 2026-12-16
+Người review: Claude
+
+Đã kiểm:
+- `npx vitest run`: 7 file, 61/61 pass. `vite build` thành công. Migration `v3_7DB` chạy trên DB test, trả `success`.
+- API trên worker test (alice, bob, carol):
+  - 8.1: alice trả lời thư của bob rồi đánh Spam cả hội thoại kèm chặn: thư nhận vào `spam`, thư alice gửi giữ
+    nguyên thư mục; `user_block` chỉ có `bob@example.com`, không có địa chỉ của alice. Đánh Spam bắt đầu từ thư
+    alice gửi cũng không chặn alice.
+  - 8.2: màu ngoài 8 khoá và tên trùng bị từ chối. bob không gắn được nhãn của alice vào thư của mình, không gắn
+    nhãn của mình vào thư của alice, không xoá được nhãn của alice. Lọc danh sách theo `labelId` đúng.
+  - 8.3: quy tắc "người gửi chứa bob@" gắn nhãn + đánh dấu đã đọc + gắn sao + chuyển tiếp carol: thư bob gửi
+    nhận đủ nhãn, đã đọc, có sao; carol nhận "Fwd: ...". carol đặt quy tắc chuyển ngược về alice: alice không
+    nhận bản lặp (chặn vòng `isFilterForward` hoạt động). Quy tắc dùng nhãn của người khác, hoặc có khoá lạ
+    (`regex`) bị từ chối. bob không đọc/xoá được quy tắc của alice. "Thử với thư gần đây" trả số đếm, không áp.
+  - Chuyển tiếp theo quy tắc vẫn kiểm `email:send`, `sendType` của role và giới hạn gửi.
+- Giao diện (1280/375, en/vi, sáng/tối): menu Nhãn, chip nhãn trên dòng thư, trang nhãn, khung đọc có chip `×`,
+  hộp Gắn nhãn (tick + tìm + tạo mới), hộp tạo nhãn 8 màu, hộp Quy tắc lọc. Không cuộn ngang, 0 lỗi console.
+
+Ghi chú (không chặn duyệt, làm khi tiện — có thể gộp vào Phase 9):
+- N1. Màn 375px: 3 chip nhãn cùng hàng với tiêu đề làm tiêu đề chỉ còn vài chữ ("Rule te..."). Trên màn hẹp nên
+  đưa chip xuống dòng riêng dưới tiêu đề, hoặc chỉ hiện 1 chip + `+n`.
+- N2. `filter-rule-service.js`, chuyển tiếp: `<pre>${emailRow.text}</pre>` chèn text thô vào HTML không escape.
+  Nên escape `& < > "` trước khi bọc `<pre>` (thư chỉ có text/plain mà chứa `<` sẽ hiển thị sai ở người nhận).
+- N3. (có thể có từ trước, không do Phase 8) Dark mode, khung đọc thư: dòng nội dung "reply" có dải nền xám nhạt.
+  Cần xem lại style nền của thân thư trong dark mode.

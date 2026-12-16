@@ -29,6 +29,8 @@ import permService from './perm-service';
 import userBlockService from './user-block-service';
 import ftsUtils from '../utils/fts-utils';
 import autoReplyService from './auto-reply-service';
+import labelService from './label-service';
+import filterRuleService from './filter-rule-service';
 import { v4 as uuidv4 } from 'uuid';
 
 function toUtcSqlTimestamp(ms = Date.now()) {
@@ -177,14 +179,16 @@ const emailService = {
 
 	async list(c, params, userId) {
 
-		let { emailId, type, accountId, size, timeSort, allReceive, threadMode } = params;
+		let { emailId, type, accountId, size, timeSort, allReceive, threadMode, labelId } = params;
 
 		size = Number(size) || 20;
 		emailId = Number(emailId);
 		timeSort = Number(timeSort);
 		accountId = Number(accountId);
 		allReceive = Number(allReceive);
+		const hasExplicitType = type !== undefined && type !== null && type !== '';
 		type = Number(type);
+		labelId = Number(labelId) || 0;
 
 		if (size > 50) {
 			size = 50;
@@ -198,6 +202,154 @@ const emailService = {
 				emailId = 9999999999;
 			}
 
+		}
+
+		// Label-filtered view (non-deleted, non-spam emails carrying the user's label)
+		if (labelId > 0) {
+			const ownedLabel = await labelService.selectByIdForUser(c, labelId, userId);
+			if (!ownedLabel) {
+				return {
+					list: [],
+					total: 0,
+					latestEmail: { emailId: 0, accountId: accountId || 0, userId }
+				};
+			}
+
+			let useLabelThreadMode = false;
+			if (threadMode !== undefined && threadMode !== '') {
+				useLabelThreadMode = Boolean(Number(threadMode));
+			} else {
+				const userRow = await userService.selectById(c, userId);
+				useLabelThreadMode = (userRow?.threadMode ?? 1) !== 0;
+			}
+
+			const cursorOp = timeSort ? '>' : '<';
+			const orderDir = timeSort ? 'ASC' : 'DESC';
+			const typeSql = hasExplicitType && (type === emailConst.type.RECEIVE || type === emailConst.type.SEND)
+				? 'AND e.type = ?'
+				: '';
+			const typeBindings = typeSql ? [type] : [];
+
+			if (useLabelThreadMode) {
+				const listSql = `
+					WITH labeled_threads AS (
+						SELECT
+							COALESCE(e.thread_id, e.email_id) AS tid,
+							MAX(e.email_id) AS latest_email_id
+						FROM email e
+						JOIN email_label el ON el.email_id = e.email_id AND el.user_id = ? AND el.label_id = ?
+						WHERE e.user_id = ?
+							AND e.is_del = 0
+							AND e.folder != 'spam'
+							AND e.status NOT IN (?, ?)
+							${typeSql}
+						GROUP BY COALESCE(e.thread_id, e.email_id)
+					)
+					SELECT
+						e.*,
+						s.star_id,
+						(
+							SELECT COUNT(*)
+							FROM email te
+							WHERE te.user_id = ?
+								AND te.is_del = 0
+								AND te.status NOT IN (?, ?)
+								AND te.folder != 'spam'
+								AND COALESCE(te.thread_id, te.email_id) = lt.tid
+						) AS thread_count,
+						(
+							SELECT MIN(te.unread)
+							FROM email te
+							WHERE te.user_id = ?
+								AND te.is_del = 0
+								AND te.folder != 'spam'
+								AND te.status NOT IN (?, ?)
+								AND COALESCE(te.thread_id, te.email_id) = lt.tid
+						) AS thread_unread
+					FROM labeled_threads lt
+					JOIN email e ON e.email_id = lt.latest_email_id
+					LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?
+					WHERE e.email_id ${cursorOp} ?
+					ORDER BY e.email_id ${orderDir}
+					LIMIT ?
+				`;
+
+				const totalSql = `
+					SELECT COUNT(*) AS total FROM (
+						SELECT COALESCE(e.thread_id, e.email_id) AS tid
+						FROM email e
+						JOIN email_label el ON el.email_id = e.email_id AND el.user_id = ? AND el.label_id = ?
+						WHERE e.user_id = ?
+							AND e.is_del = 0
+							AND e.folder != 'spam'
+							AND e.status NOT IN (?, ?)
+							${typeSql}
+						GROUP BY COALESCE(e.thread_id, e.email_id)
+					)
+				`;
+
+				const [listRes, totalRow] = await Promise.all([
+					c.env.db.prepare(listSql).bind(
+						userId, labelId, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...typeBindings,
+						userId, emailConst.status.SAVING, emailConst.status.SCHEDULED,
+						userId, emailConst.status.SAVING, emailConst.status.SCHEDULED,
+						userId, emailId, size
+					).all(),
+					c.env.db.prepare(totalSql).bind(
+						userId, labelId, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...typeBindings
+					).first()
+				]);
+
+				const list = (listRes.results || []).map(mapRawEmailRow);
+				await this.emailAddAtt(c, list);
+				return {
+					list,
+					total: Number(totalRow?.total || 0),
+					latestEmail: list[0] || { emailId: 0, accountId: accountId || 0, userId }
+				};
+			}
+
+			const listSql = `
+				SELECT e.*, s.star_id
+				FROM email e
+				JOIN email_label el ON el.email_id = e.email_id AND el.user_id = ? AND el.label_id = ?
+				LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?
+				WHERE e.user_id = ?
+					AND e.is_del = 0
+					AND e.folder != 'spam'
+					AND e.status NOT IN (?, ?)
+					${typeSql}
+					AND e.email_id ${cursorOp} ?
+				ORDER BY e.email_id ${orderDir}
+				LIMIT ?
+			`;
+			const totalSql = `
+				SELECT COUNT(*) AS total
+				FROM email e
+				JOIN email_label el ON el.email_id = e.email_id AND el.user_id = ? AND el.label_id = ?
+				WHERE e.user_id = ?
+					AND e.is_del = 0
+					AND e.folder != 'spam'
+					AND e.status NOT IN (?, ?)
+					${typeSql}
+			`;
+
+			const [listRes, totalRow] = await Promise.all([
+				c.env.db.prepare(listSql).bind(
+					userId, labelId, userId, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...typeBindings, emailId, size
+				).all(),
+				c.env.db.prepare(totalSql).bind(
+					userId, labelId, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...typeBindings
+				).first()
+			]);
+
+			const list = (listRes.results || []).map(mapRawEmailRow);
+			await this.emailAddAtt(c, list);
+			return {
+				list,
+				total: Number(totalRow?.total || 0),
+				latestEmail: list[0] || { emailId: 0, accountId: accountId || 0, userId }
+			};
 		}
 
 		if (isNaN(allReceive)) {
@@ -522,6 +674,7 @@ const emailService = {
 	async send(c, params, userId, options = {}) {
 
 		const isAutoReply = Boolean(options?.isAutoReply);
+		const isFilterForward = Boolean(options?.isFilterForward);
 
 		if (!isAutoReply) {
 			await rateLimit.assertSendAllowed(c, userId);
@@ -583,7 +736,7 @@ const emailService = {
 
 		if (c.env.admin !== userRow.email) {
 
-			if (isAutoReply) {
+			if (isAutoReply || isFilterForward) {
 				const permKeys = await permService.userPermKeys(c, userId);
 				if (!permKeys.includes('email:send')) {
 					throw new BizError(t('unauthorized'), 403);
@@ -816,7 +969,7 @@ const emailService = {
 		//如果全是站内接收方，直接写入数据库（同时复制 EMBED 行以保护内嵌Logo引用计数）
 		if (allInternal) {
 			const allSenderAtts = await orm(c).select().from(att).where(eq(att.emailId, emailResult.emailId)).all();
-			await this.HandleOnSiteEmail(c, allRecipients, emailResult, allSenderAtts, { isAutoReply });
+			await this.HandleOnSiteEmail(c, allRecipients, emailResult, allSenderAtts, { isAutoReply, isFilterForward });
 		}
 
 		const dateStr = dayjs().format('YYYY-MM-DD');
@@ -1029,6 +1182,7 @@ const emailService = {
 
 		const { noRecipient, blockAction } = await settingService.query(c);
 		const isAutoReply = Boolean(options?.isAutoReply);
+		const isFilterForward = Boolean(options?.isFilterForward);
 
 		//查询所有收件人账号信息
 		let accountList = await orm(c).select().from(account).where(inArray(account.email, receiveEmail)).all();
@@ -1146,24 +1300,42 @@ const emailService = {
 				await orm(c).insert(att).values(attValues).run();
 			}
 
-			// 触发站内收件人的自动回复（自动回复本身不再触发，避免循环）
-			if (!isAutoReply && emailRow.userId > 0 && emailRow.status === emailConst.status.RECEIVE && emailRow.folder === emailConst.folder.INBOX) {
+			// Run user filter rules & auto-reply for normal internal incoming emails
+			if (emailRow.userId > 0 && emailRow.status === emailConst.status.RECEIVE && emailRow.folder === emailConst.folder.INBOX) {
 				const recipientAccount = accountList.find(a => a.accountId === emailRow.accountId);
 				if (recipientAccount && recipientAccount.isDel === isDel.NORMAL) {
-					try {
-						const recipientUser = await userService.selectById(c, emailRow.userId);
-						if (recipientUser) {
-							await autoReplyService.maybeSendAutoReply(c, {
+					const recipientUser = await userService.selectById(c, emailRow.userId);
+					if (recipientUser) {
+						try {
+							const hasRealAtt = attList.some(a => a.type === attConst.type.ATT);
+							await filterRuleService.applyRulesToIncomingEmail(c, {
 								userRow: recipientUser,
 								accountRow: recipientAccount,
-								incomingEmail: emailRow,
+								emailRow,
 								headers: [],
+								hasAttachment: hasRealAtt,
 								isSpam: false,
-								isInternal: true
+								isAutoReply,
+								isFilterForward
 							});
+						} catch (filterErr) {
+							console.error('On-site filter rule failed:', filterErr);
 						}
-					} catch (autoReplyErr) {
-						console.error('On-site auto-reply failed:', autoReplyErr);
+
+						if (!isAutoReply && emailRow.folder === emailConst.folder.INBOX && emailRow.isDel === isDel.NORMAL) {
+							try {
+								await autoReplyService.maybeSendAutoReply(c, {
+									userRow: recipientUser,
+									accountRow: recipientAccount,
+									incomingEmail: emailRow,
+									headers: [],
+									isSpam: false,
+									isInternal: true
+								});
+							} catch (autoReplyErr) {
+								console.error('On-site auto-reply failed:', autoReplyErr);
+							}
+						}
 					}
 				}
 			}
@@ -1273,11 +1445,13 @@ const emailService = {
 		emailIds = emailIds.split(',').map(Number);
 		await attService.removeByEmailIds(c, emailIds);
 		await starService.removeByEmailIds(c, emailIds);
+		await labelService.removeByEmailIds(c, emailIds);
 		await orm(c).delete(email).where(inArray(email.emailId, emailIds)).run();
 	},
 
 	async physicsDeleteUserIds(c, userIds) {
 		await attService.removeByUserIds(c, userIds);
+		await labelService.removeByUserIds(c, userIds);
 		await orm(c).delete(email).where(inArray(email.userId, userIds)).run();
 	},
 
@@ -1450,6 +1624,8 @@ const emailService = {
 				const atts = attList.filter(attRow => attRow.emailId === emailRow.emailId);
 				emailRow.attList = atts;
 			});
+
+			await labelService.attachLabelsToEmails(c, list);
 		}
 	},
 
@@ -1615,20 +1791,30 @@ const emailService = {
 	},
 
 	async trashList(c, params, userId) {
-		let { emailId, size, timeSort } = params;
+		let { emailId, size, timeSort, labelId } = params;
 		size = Number(size) || 20;
 		emailId = Number(emailId);
 		timeSort = Number(timeSort);
+		labelId = Number(labelId) || 0;
 		if (size > 50) size = 50;
 		if (!emailId) {
 			emailId = timeSort ? 0 : 9999999999;
 		}
 
-		const baseCond = and(
+		const conds = [
 			eq(email.userId, userId),
 			eq(email.isDel, isDel.DELETE),
 			ne(email.status, emailConst.status.SAVING)
-		);
+		];
+		if (labelId > 0) {
+			const ownedLabel = await labelService.selectByIdForUser(c, labelId, userId);
+			if (!ownedLabel) {
+				return { list: [], total: 0 };
+			}
+			conds.push(sql`EXISTS (SELECT 1 FROM email_label el WHERE el.email_id = ${email.emailId} AND el.user_id = ${userId} AND el.label_id = ${labelId})`);
+		}
+
+		const baseCond = and(...conds);
 
 		const listQuery = orm(c)
 			.select({ ...email, starId: star.starId })
@@ -1712,6 +1898,7 @@ const emailService = {
 
 		await attService.removeByEmailIds(c, ownedIds);
 		await starService.removeByEmailIds(c, ownedIds);
+		await labelService.removeByEmailIds(c, ownedIds);
 		await orm(c).delete(email)
 			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
 			.run();
@@ -1736,6 +1923,7 @@ const emailService = {
 
 			await attService.removeByEmailIds(c, batchIds);
 			await starService.removeByEmailIds(c, batchIds);
+			await labelService.removeByEmailIds(c, batchIds);
 			await orm(c).delete(email).where(inArray(email.emailId, batchIds)).run();
 			totalDeleted += batchIds.length;
 		}
@@ -1744,21 +1932,31 @@ const emailService = {
 	},
 
 	async spamList(c, params, userId) {
-		let { emailId, size, timeSort } = params;
+		let { emailId, size, timeSort, labelId } = params;
 		size = Number(size) || 20;
 		emailId = Number(emailId);
 		timeSort = Number(timeSort);
+		labelId = Number(labelId) || 0;
 		if (size > 50) size = 50;
 		if (!emailId) {
 			emailId = timeSort ? 0 : 9999999999;
 		}
 
-		const baseCond = and(
+		const conds = [
 			eq(email.userId, userId),
 			eq(email.isDel, isDel.NORMAL),
 			eq(email.folder, emailConst.folder.SPAM),
 			ne(email.status, emailConst.status.SAVING)
-		);
+		];
+		if (labelId > 0) {
+			const ownedLabel = await labelService.selectByIdForUser(c, labelId, userId);
+			if (!ownedLabel) {
+				return { list: [], total: 0 };
+			}
+			conds.push(sql`EXISTS (SELECT 1 FROM email_label el WHERE el.email_id = ${email.emailId} AND el.user_id = ${userId} AND el.label_id = ${labelId})`);
+		}
+
+		const baseCond = and(...conds);
 
 		const listQuery = orm(c)
 			.select({ ...email, starId: star.starId })
@@ -1802,28 +2000,36 @@ const emailService = {
 			isDelFilter: isDel.NORMAL
 		});
 
-		const ownedIds = ownedRows.map(r => r.emailId);
-		if (ownedIds.length === 0) {
+		const receivedRows = ownedRows.filter(r => r.type === emailConst.type.RECEIVE);
+		const receivedIds = receivedRows.map(r => r.emailId);
+		if (receivedIds.length === 0) {
 			return { affected: 0 };
 		}
 
 		await orm(c).update(email)
 			.set({ folder: emailConst.folder.SPAM })
-			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+			.where(and(eq(email.userId, userId), inArray(email.emailId, receivedIds)))
 			.run();
 
 		if (blockSender) {
-			const receivedRows = ownedRows.filter(r => r.type === emailConst.type.RECEIVE);
-			const sourceRows = receivedRows.length > 0 ? receivedRows : ownedRows;
-			const senders = [...new Set(sourceRows.map(r => r.sendEmail).filter(Boolean))];
+			const userAccounts = await orm(c)
+				.select({ email: account.email })
+				.from(account)
+				.where(eq(account.userId, userId))
+				.all();
+			const ownEmails = new Set(
+				userAccounts.map(a => String(a.email || '').trim().toLowerCase()).filter(Boolean)
+			);
+			const senders = [...new Set(receivedRows.map(r => r.sendEmail).filter(Boolean))];
 			for (const sender of senders) {
-				if (userBlockService.normalizePattern(sender)) {
+				const normalized = userBlockService.normalizePattern(sender);
+				if (normalized && !ownEmails.has(normalized)) {
 					await userBlockService.add(c, { pattern: sender }, userId);
 				}
 			}
 		}
 
-		return { affected: ownedIds.length };
+		return { affected: receivedIds.length };
 	},
 
 	async markNotSpam(c, params, userId) {
@@ -1852,9 +2058,10 @@ const emailService = {
 
 		if (unblockSender) {
 			const receivedRows = ownedRows.filter(r => r.type === emailConst.type.RECEIVE);
-			const sourceRows = receivedRows.length > 0 ? receivedRows : ownedRows;
-			const senders = [...new Set(sourceRows.map(r => r.sendEmail).filter(Boolean))];
-			await userBlockService.removeByPatterns(c, senders, userId);
+			const senders = [...new Set(receivedRows.map(r => r.sendEmail).filter(Boolean))];
+			if (senders.length > 0) {
+				await userBlockService.removeByPatterns(c, senders, userId);
+			}
 		}
 
 		return { affected: ownedIds.length };
@@ -1867,12 +2074,30 @@ const emailService = {
 		const cursor = Number(params?.cursor) || 0;
 		const accountId = Number(params?.accountId) || 0;
 		const allReceive = Number(params?.allReceive);
-		const filterAccount = accountId > 0 && !allReceive;
+		const labelId = Number(params?.labelId) || 0;
+		const folder = String(params?.folder || '').trim().toLowerCase();
+		const filterAccount = accountId > 0 && !allReceive && !labelId && folder !== 'trash' && folder !== 'spam';
 
 		const ftsQuery = ftsUtils.buildFtsQuery(rawQ);
 		if (!ftsQuery) {
 			return { list: [], total: 0, nextCursor: null };
 		}
+
+		if (labelId > 0) {
+			const ownedLabel = await labelService.selectByIdForUser(c, labelId, userId);
+			if (!ownedLabel) {
+				return { list: [], total: 0, nextCursor: null };
+			}
+		}
+
+		const delSql = folder === 'trash' ? 'AND e.is_del = 1' : 'AND e.is_del = 0';
+		const folderSql = folder === 'spam'
+			? "AND e.folder = 'spam'"
+			: (folder === 'inbox' ? "AND e.folder = 'inbox'" : '');
+		const labelSql = labelId > 0
+			? 'AND EXISTS (SELECT 1 FROM email_label el WHERE el.email_id = e.email_id AND el.user_id = ? AND el.label_id = ?)'
+			: '';
+		const labelBindings = labelId > 0 ? [userId, labelId] : [];
 
 		let list = [];
 		let total = 0;
@@ -1890,9 +2115,11 @@ const emailService = {
 				LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?
 				WHERE email_fts MATCH ?
 					AND e.user_id = ?
-					AND e.is_del = 0
+					${delSql}
+					${folderSql}
 					AND e.status NOT IN (?, ?)
 					${accountSql}
+					${labelSql}
 					${cursorSql}
 				ORDER BY e.email_id DESC
 				LIMIT ?
@@ -1904,16 +2131,18 @@ const emailService = {
 				JOIN email e ON e.email_id = f.rowid
 				WHERE email_fts MATCH ?
 					AND e.user_id = ?
-					AND e.is_del = 0
+					${delSql}
+					${folderSql}
 					AND e.status NOT IN (?, ?)
 					${accountSql}
+					${labelSql}
 			`;
 
-			const listBindings = [userId, ftsQuery, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...extraBindings];
+			const listBindings = [userId, ftsQuery, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...extraBindings, ...labelBindings];
 			if (cursor > 0) listBindings.push(cursor);
 			listBindings.push(size);
 
-			const totalBindings = [ftsQuery, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...extraBindings];
+			const totalBindings = [ftsQuery, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...extraBindings, ...labelBindings];
 
 			const [listRes, totalRow] = await Promise.all([
 				c.env.db.prepare(listSql).bind(...listBindings).all(),
@@ -1942,9 +2171,11 @@ const emailService = {
 				FROM email e
 				LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?
 				WHERE e.user_id = ?
-					AND e.is_del = 0
+					${delSql}
+					${folderSql}
 					AND e.status NOT IN (?, ?)
 					${accountSql}
+					${labelSql}
 					AND ${whereLike}
 					${cursorSql}
 				ORDER BY e.email_id DESC
@@ -1955,17 +2186,19 @@ const emailService = {
 				SELECT COUNT(*) AS total
 				FROM email e
 				WHERE e.user_id = ?
-					AND e.is_del = 0
+					${delSql}
+					${folderSql}
 					AND e.status NOT IN (?, ?)
 					${accountSql}
+					${labelSql}
 					AND ${whereLike}
 			`;
 
-			const listBindings = [userId, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...accountBindings, ...likeBindings];
+			const listBindings = [userId, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...accountBindings, ...labelBindings, ...likeBindings];
 			if (cursor > 0) listBindings.push(cursor);
 			listBindings.push(size);
 
-			const totalBindings = [userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...accountBindings, ...likeBindings];
+			const totalBindings = [userId, emailConst.status.SAVING, emailConst.status.SCHEDULED, ...accountBindings, ...labelBindings, ...likeBindings];
 
 			const [listRes, totalRow] = await Promise.all([
 				c.env.db.prepare(listSql).bind(...listBindings).all(),

@@ -302,6 +302,83 @@
           </div>
         </div>
 
+        <!-- Card 6: Filter Rules -->
+        <div class="settings-card">
+          <div class="card-title card-title-flex">
+            <span>{{ $t('filterRules') }}</span>
+            <el-button size="small" @click="openCreateFilterRule">
+              <Icon icon="material-symbols:add-rounded" width="16" height="16" style="margin-right: 4px" />
+              <span>{{ $t('addFilterRule') }}</span>
+            </el-button>
+          </div>
+          <div class="card-content">
+            <div v-if="filterRules.length === 0" class="block-empty">
+              {{ $t('noFilterRules') }}
+            </div>
+            <div v-else class="fr-list">
+              <div v-for="(rule, idx) in filterRules" :key="rule.ruleId" class="fr-row">
+                <div class="fr-row-main">
+                  <el-switch
+                      :model-value="rule.enabled"
+                      :active-value="1"
+                      :inactive-value="0"
+                      size="small"
+                      @change="val => toggleFilterRule(rule, val)"
+                  />
+                  <div class="fr-row-info">
+                    <div class="fr-row-name" :title="rule.name">{{ rule.name }}</div>
+                    <div class="fr-row-summary">{{ summarizeFilterRule(rule) }}</div>
+                  </div>
+                </div>
+                <div class="fr-row-actions">
+                  <el-tooltip :content="$t('moveUp')" placement="top" :show-after="300">
+                    <button
+                        type="button"
+                        class="icon-btn sig-action-btn"
+                        :disabled="idx === 0"
+                        :aria-label="$t('moveUp')"
+                        @click="moveFilterRule(idx, -1)"
+                    >
+                      <Icon icon="mdi:arrow-up" width="15" height="15" />
+                    </button>
+                  </el-tooltip>
+                  <el-tooltip :content="$t('moveDown')" placement="top" :show-after="300">
+                    <button
+                        type="button"
+                        class="icon-btn sig-action-btn"
+                        :disabled="idx === filterRules.length - 1"
+                        :aria-label="$t('moveDown')"
+                        @click="moveFilterRule(idx, 1)"
+                    >
+                      <Icon icon="mdi:arrow-down" width="15" height="15" />
+                    </button>
+                  </el-tooltip>
+                  <el-tooltip :content="$t('edit')" placement="top" :show-after="300">
+                    <button
+                        type="button"
+                        class="icon-btn sig-action-btn"
+                        :aria-label="$t('edit')"
+                        @click="openEditFilterRule(rule)"
+                    >
+                      <Icon icon="lsicon:edit-outline" width="15" height="15" />
+                    </button>
+                  </el-tooltip>
+                  <el-tooltip :content="$t('delete')" placement="top" :show-after="300">
+                    <button
+                        type="button"
+                        class="icon-btn sig-action-btn"
+                        :aria-label="$t('delete')"
+                        @click="confirmDeleteFilterRule(rule)"
+                    >
+                      <Icon icon="uiw:delete" width="14" height="14" />
+                    </button>
+                  </el-tooltip>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Card 3: Danger Zone -->
         <div class="settings-card danger-card" v-perm="'my:delete'">
           <div class="card-title danger-title">{{ $t('dangerZone') }}</div>
@@ -344,15 +421,19 @@
     </el-dialog>
 
     <SignatureTemplateDialog ref="sigTemplateDialogRef" @apply="handleTemplateApply" />
+    <FilterRuleDialog ref="filterRuleDialogRef" :accounts="signatureAccounts" @save="handleSaveFilterRule" />
   </el-scrollbar>
 </template>
 <script setup>
-import {computed, reactive, ref, defineOptions, onMounted, onActivated, nextTick} from 'vue'
+import {computed, reactive, ref, defineOptions, onMounted, onActivated, nextTick, watch} from 'vue'
 import {Icon} from "@iconify/vue";
 import tinyEditor from "@/components/tiny-editor/index.vue";
 import ShadowHtml from "@/components/shadow-html/index.vue";
 import SignatureTemplateDialog from "@/components/signature-template-dialog/index.vue";
+import FilterRuleDialog from "@/components/filter-rule-dialog/index.vue";
 import {parseTemplateJson, serializeTemplateData} from "@/utils/signature-template.js";
+import {filterRuleList, filterRuleAdd, filterRuleSet, filterRuleReorder, filterRuleDelete} from "@/request/filter-rule.js";
+import {useLabelStore} from "@/store/label.js";
 import {resetPassword, userDelete, updatePreferences, blockList, blockAdd, blockDelete, getAutoReply, setAutoReply} from "@/request/my.js";
 import {signatureList, signatureAdd, signatureSet, signatureDelete} from "@/request/signature.js";
 import {useUserStore} from "@/store/user.js";
@@ -368,6 +449,7 @@ const { t } = useI18n()
 const accountStore = useAccountStore()
 const settingStore = useSettingStore()
 const userStore = useUserStore();
+const labelStore = useLabelStore();
 const setPwdLoading = ref(false)
 const setNameShow = ref(false)
 const accountName = ref(null)
@@ -396,6 +478,9 @@ const sigNameTargetId = ref(null)
 const sigNameInput = ref('')
 const sigNameSaving = ref(false)
 const sigTemplateDialogRef = ref(null)
+const filterRuleDialogRef = ref(null)
+const filterRules = ref([])
+const MAX_FILTER_RULES = 30
 const autoReplyLoading = ref(false)
 const autoReplyForm = reactive({
   enabled: 0,
@@ -790,11 +875,141 @@ async function loadBlockList() {
   }
 }
 
+async function loadFilterRules() {
+  try {
+    filterRules.value = await filterRuleList() || []
+  } catch (e) {
+    console.error(e)
+  }
+}
+
+function consumeFilterPrefill() {
+  if (labelStore.filterPrefill) {
+    const prefill = { ...labelStore.filterPrefill }
+    labelStore.filterPrefill = null
+    nextTick(() => {
+      filterRuleDialogRef.value?.openCreate({
+        name: prefill.from ? prefill.from.slice(0, 60) : '',
+        match: {
+          from: prefill.from || '',
+          subject: prefill.subject || ''
+        }
+      })
+    })
+  }
+}
+
+watch(() => labelStore.filterPrefill, (val) => {
+  if (val) consumeFilterPrefill()
+})
+
+function openCreateFilterRule() {
+  if (filterRules.value.length >= MAX_FILTER_RULES) {
+    ElMessage({ message: t('filterRuleLimitMsg'), type: 'error', plain: true })
+    return
+  }
+  filterRuleDialogRef.value?.openCreate()
+}
+
+function openEditFilterRule(rule) {
+  filterRuleDialogRef.value?.openEdit(rule)
+}
+
+async function handleSaveFilterRule(payload) {
+  filterRuleDialogRef.value?.setSaving(true)
+  try {
+    if (payload.mode === 'create') {
+      const created = await filterRuleAdd({
+        name: payload.name,
+        enabled: payload.enabled,
+        match: payload.match,
+        action: payload.action
+      })
+      filterRules.value.push(created)
+    } else {
+      const updated = await filterRuleSet({
+        ruleId: payload.ruleId,
+        name: payload.name,
+        enabled: payload.enabled,
+        match: payload.match,
+        action: payload.action
+      })
+      const idx = filterRules.value.findIndex(r => r.ruleId === payload.ruleId)
+      if (idx !== -1) filterRules.value[idx] = updated
+    }
+    filterRuleDialogRef.value?.close()
+    ElMessage({ message: t('saveSuccessMsg'), type: 'success', plain: true })
+  } finally {
+    filterRuleDialogRef.value?.setSaving(false)
+  }
+}
+
+async function toggleFilterRule(rule, val) {
+  const prev = rule.enabled
+  rule.enabled = val
+  try {
+    await filterRuleSet({ ruleId: rule.ruleId, enabled: val })
+  } catch (e) {
+    rule.enabled = prev
+  }
+}
+
+async function moveFilterRule(idx, delta) {
+  const targetIdx = idx + delta
+  if (targetIdx < 0 || targetIdx >= filterRules.value.length) return
+  const next = [...filterRules.value]
+  const [moved] = next.splice(idx, 1)
+  next.splice(targetIdx, 0, moved)
+  filterRules.value = next
+  try {
+    await filterRuleReorder(next.map(r => r.ruleId))
+  } catch (e) {
+    await loadFilterRules()
+  }
+}
+
+function confirmDeleteFilterRule(rule) {
+  ElMessageBox.confirm(t('deleteFilterRuleConfirm', { name: rule.name }), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(async () => {
+    await filterRuleDelete(rule.ruleId)
+    filterRules.value = filterRules.value.filter(r => r.ruleId !== rule.ruleId)
+    ElMessage({ message: t('delSuccessMsg'), type: 'success', plain: true })
+  }).catch(() => {})
+}
+
+function summarizeFilterRule(rule) {
+  const m = rule.match || {}
+  const a = rule.action || {}
+  const conds = []
+  if (m.from) conds.push(`${t('from')}: ${m.from}`)
+  if (m.to) conds.push(`${t('recipient')}: ${m.to}`)
+  if (m.subject) conds.push(`${t('subject')}: ${m.subject}`)
+  if (m.body) conds.push(`${t('filterBodyShort')}: ${m.body}`)
+  if (m.hasAttachment) conds.push(t('filterHasAttachment'))
+  const acts = []
+  if (Array.isArray(a.labelIds) && a.labelIds.length > 0) {
+    const names = a.labelIds.map(id => labelStore.findById(id)?.name).filter(Boolean)
+    acts.push(`${t('labels')}: ${names.length > 0 ? names.join(', ') : a.labelIds.length}`)
+  }
+  if (a.markRead) acts.push(t('filterMarkRead'))
+  if (a.star) acts.push(t('filterStar'))
+  if (a.moveToSpam) acts.push(t('filterMoveToSpam'))
+  if (a.moveToTrash) acts.push(t('filterMoveToTrash'))
+  if (a.forwardTo) acts.push(`${t('forward')}: ${a.forwardTo}`)
+  return [conds.join(', '), acts.join(', ')].filter(Boolean).join(' → ')
+}
+
 onMounted(() => {
   threadMode.value = userStore.user.threadMode ?? 1
   loadBlockList()
   loadSignaturesAndAccounts()
   loadAutoReply()
+  loadFilterRules()
+  if (!labelStore.loaded) labelStore.refreshLabels()
+  consumeFilterPrefill()
 })
 
 onActivated(() => {
@@ -802,6 +1017,8 @@ onActivated(() => {
   loadBlockList()
   loadSignaturesAndAccounts()
   loadAutoReply()
+  loadFilterRules()
+  consumeFilterPrefill()
 })
 
 async function changeThreadMode(val) {
@@ -1446,6 +1663,80 @@ function submitPwd() {
   display: flex;
   flex-direction: column;
   gap: 15px;
+}
+
+.card-title-flex {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+
+  @media (max-width: 560px) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.fr-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.fr-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.fr-row-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fr-row-summary {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fr-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+
+  button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
 }
 
 :deep(.pwd-dialog) {

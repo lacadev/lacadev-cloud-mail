@@ -13,6 +13,7 @@ import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import userBlockService from '../service/user-block-service';
 import autoReplyService from '../service/auto-reply-service';
+import filterRuleService from '../service/filter-rule-service';
 
 export async function email(message, env, ctx) {
 
@@ -172,18 +173,37 @@ export async function email(message, env, ctx) {
 
 		if (account && account.isDel === isDel.NORMAL && userRow && userRow.isDel === isDel.NORMAL) {
 			try {
-				await autoReplyService.maybeSendAutoReply(
+				const hasRealAtt = attachments.some(a => !a.contentId);
+				await filterRuleService.applyRulesToIncomingEmail(
 					{ env },
 					{
 						userRow,
 						accountRow: account,
-						incomingEmail: emailRow,
+						emailRow,
 						headers: email.headers,
+						hasAttachment: hasRealAtt,
 						isSpam
 					}
 				);
-			} catch (autoReplyErr) {
-				console.error('Auto-reply failed:', autoReplyErr);
+			} catch (filterErr) {
+				console.error('Filter rule execution failed:', filterErr);
+			}
+
+			if (emailRow.folder === emailConst.folder.INBOX && emailRow.isDel === isDel.NORMAL) {
+				try {
+					await autoReplyService.maybeSendAutoReply(
+						{ env },
+						{
+							userRow,
+							accountRow: account,
+							incomingEmail: emailRow,
+							headers: email.headers,
+							isSpam
+						}
+					);
+				} catch (autoReplyErr) {
+					console.error('Auto-reply failed:', autoReplyErr);
+				}
 			}
 		}
 

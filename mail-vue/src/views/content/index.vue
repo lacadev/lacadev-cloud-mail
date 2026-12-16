@@ -74,6 +74,34 @@
           </button>
         </el-tooltip>
       </template>
+
+      <LabelPicker
+          v-if="!isScheduled && emailStore.contentData.delType === 'logic'"
+          :email-ids="affectedThreadIds"
+          :selected-emails="readerTargetEmails"
+          :expand-thread="shouldExpandThread"
+          @updated="onReaderLabelsUpdated"
+      />
+
+      <el-dropdown
+          v-if="!isScheduled && emailStore.contentData.delType === 'logic'"
+          trigger="click"
+          @command="handleMoreCommand"
+      >
+        <button type="button" class="icon-btn" :title="$t('moreActions')" :aria-label="$t('moreActions')">
+          <Icon icon="mdi:dots-vertical" width="19" height="19" />
+        </button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="filterLikeThis">
+              <div class="reader-menu-item">
+                <Icon icon="mdi:filter-outline" width="16" height="16" />
+                <span>{{ $t('filterMessagesLikeThese') }}</span>
+              </div>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </div>
     <div></div>
     <el-scrollbar class="scrollbar">
@@ -82,6 +110,26 @@
           <div class="email-title">{{ email.subject }}</div>
           <span v-if="threadMessages.length > 1" class="thread-pill">
             {{ $t('threadMessageCount', { count: threadMessages.length }) }}
+          </span>
+        </div>
+
+        <div v-if="readerLabels.length > 0" class="reader-labels-row">
+          <span
+              v-for="lbl in readerLabels"
+              :key="lbl.labelId"
+              class="reader-label-chip"
+              :style="getLabelColorStyle(lbl.color)"
+          >
+            <span>{{ lbl.name }}</span>
+            <button
+                type="button"
+                class="reader-label-remove"
+                :title="$t('removeLabel')"
+                :aria-label="$t('removeLabel')"
+                @click="removeSingleLabel(lbl.labelId)"
+            >
+              <Icon icon="mdi:close" width="12" height="12" />
+            </button>
           </span>
         </div>
 
@@ -255,12 +303,16 @@ import {useUiStore} from "@/store/ui.js";
 import {hasPerm} from "@/perm/perm.js";
 import {useI18n} from "vue-i18n";
 import {EmailUnreadEnum} from "@/enums/email-enum.js";
+import LabelPicker from "@/components/label-picker/index.vue";
+import {getLabelColorStyle, useLabelStore} from "@/store/label.js";
+import {labelAssign} from "@/request/label.js";
 
 const uiStore = useUiStore();
 const settingStore = useSettingStore();
 const accountStore = useAccountStore();
 const userStore = useUserStore();
 const emailStore = useEmailStore();
+const labelStore = useLabelStore();
 const router = useRouter()
 const email = emailStore.contentData.email
 const showPreview = ref(false)
@@ -284,6 +336,62 @@ const activeEmail = computed(() => {
   }
   return email;
 })
+
+const readerLabels = ref(Array.isArray(email?.labels) ? [...email.labels] : [])
+
+const readerTargetEmails = computed(() => [{ emailId: email.emailId, labels: readerLabels.value }])
+
+function syncLabelsFromThread(list) {
+  const byId = new Map()
+  for (const m of list) {
+    for (const lbl of (m.labels || [])) {
+      byId.set(lbl.labelId, lbl)
+    }
+  }
+  readerLabels.value = [...byId.values()]
+  email.labels = [...readerLabels.value]
+}
+
+function onReaderLabelsUpdated({ addLabelIds = [], removeLabelIds = [] }) {
+  const removeSet = new Set(removeLabelIds)
+  const map = new Map()
+  for (const lbl of readerLabels.value) {
+    if (!removeSet.has(lbl.labelId)) {
+      map.set(lbl.labelId, lbl)
+    }
+  }
+  for (const id of addLabelIds) {
+    const found = labelStore.findById(id)
+    if (found) {
+      map.set(found.labelId, { labelId: found.labelId, name: found.name, color: found.color })
+    }
+  }
+  readerLabels.value = [...map.values()]
+  email.labels = [...readerLabels.value]
+  emailStore.emailScroll?.refreshList?.()
+  emailStore.labelScroll?.refreshList?.()
+}
+
+async function removeSingleLabel(labelId) {
+  await labelAssign({
+    emailIds: affectedThreadIds.value,
+    removeLabelIds: [labelId],
+    expandThread: shouldExpandThread.value
+  })
+  await labelStore.refreshLabels()
+  onReaderLabelsUpdated({ removeLabelIds: [labelId] })
+}
+
+function handleMoreCommand(cmd) {
+  if (cmd === 'filterLikeThis') {
+    const target = activeEmail.value || email
+    labelStore.filterPrefill = {
+      from: target?.sendEmail || '',
+      subject: ''
+    }
+    router.push({ name: 'setting' })
+  }
+}
 
 const { t } = useI18n()
 watch(() => accountStore.currentAccountId, () => {
@@ -309,6 +417,7 @@ onMounted(async () => {
       const list = await emailThread(email.threadId || email.emailId);
       if (Array.isArray(list) && list.length > 1) {
         threadMessages.value = list;
+        syncLabelsFromThread(list);
         const lastMsg = list[list.length - 1];
         expandedIds.clear();
         expandedIds.add(lastMsg.emailId);
@@ -864,5 +973,48 @@ const handleDelete = () => {
   margin-bottom: 30px;
 }
 
+.reader-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reader-labels-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px 0;
+}
+
+.reader-label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.reader-label-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0.75;
+
+  &:hover {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.08);
+  }
+}
 
 </style>

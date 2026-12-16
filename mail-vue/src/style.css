@@ -213,6 +213,24 @@ button, input, select, textarea {
 
     --el-box-shadow-light: 0 1px 3px rgba(24, 24, 27, 0.06), 0 4px 12px rgba(24, 24, 27, 0.08);
     --el-mask-color: rgba(255, 255, 255, 0.85);
+
+    /* 8 label color pairs (WCAG AA >= 4.5:1) */
+    --laca-label-gray: #3f3f46;
+    --laca-label-gray-bg: #f4f4f5;
+    --laca-label-red: #b91c1c;
+    --laca-label-red-bg: #fee2e2;
+    --laca-label-orange: #c2410c;
+    --laca-label-orange-bg: #ffedd5;
+    --laca-label-yellow: #854d0e;
+    --laca-label-yellow-bg: #fef9c3;
+    --laca-label-green: #15803d;
+    --laca-label-green-bg: #dcfce7;
+    --laca-label-teal: #0f766e;
+    --laca-label-teal-bg: #ccfbf1;
+    --laca-label-blue: #1d4ed8;
+    --laca-label-blue-bg: #dbeafe;
+    --laca-label-purple: #6d28d9;
+    --laca-label-purple-bg: #ede9fe;
 }
 
 html:root {
@@ -264,6 +282,24 @@ html:root {
     --laca-border: #3f3f46;
     --laca-border-emphasized: #52525b;
     --laca-chrome-bg: #09090b;
+
+    /* 8 label color pairs — dark mode (WCAG AA >= 4.5:1) */
+    --laca-label-gray: #e4e4e7;
+    --laca-label-gray-bg: #27272a;
+    --laca-label-red: #fca5a5;
+    --laca-label-red-bg: #451a1d;
+    --laca-label-orange: #fdba74;
+    --laca-label-orange-bg: #43220f;
+    --laca-label-yellow: #fde047;
+    --laca-label-yellow-bg: #3b2f0b;
+    --laca-label-green: #86efac;
+    --laca-label-green-bg: #123320;
+    --laca-label-teal: #5eead4;
+    --laca-label-teal-bg: #113230;
+    --laca-label-blue: #93c5fd;
+    --laca-label-blue-bg: #172554;
+    --laca-label-purple: #d8b4fe;
+    --laca-label-purple-bg: #2e1a47;
 
     --el-font-family: var(--laca-font);
 

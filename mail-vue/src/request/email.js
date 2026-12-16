@@ -1,9 +1,12 @@
 import http from '@/axios/index.js';
 
-export function emailList(accountId, allReceive, emailId, timeSort, size, type, threadMode) {
+export function emailList(accountId, allReceive, emailId, timeSort, size, type, threadMode, labelId) {
     const params = { accountId, allReceive, emailId, timeSort, size, type };
     if (threadMode !== undefined && threadMode !== null) {
         params.threadMode = threadMode;
+    }
+    if (labelId !== undefined && labelId !== null && Number(labelId) > 0) {
+        params.labelId = Number(labelId);
     }
     return http.get('/email/list', { params });
 }
@@ -37,8 +40,10 @@ export function emailBatch(emailIds, action, expandThread = false) {
     return http.post('/email/batch', body);
 }
 
-export function emailTrashList(emailId, size, timeSort = 0) {
-    return http.get('/email/trash', { params: { emailId, size, timeSort } });
+export function emailTrashList(emailId, size, timeSort = 0, labelId = 0) {
+    const params = { emailId, size, timeSort };
+    if (Number(labelId) > 0) params.labelId = Number(labelId);
+    return http.get('/email/trash', { params });
 }
 
 export function emailRestore(emailIds) {
@@ -50,8 +55,10 @@ export function emailPermanentDelete(emailIds) {
     return http.delete('/email/permanent', { params: { emailIds: ids } });
 }
 
-export function emailSpamList(emailId, size, timeSort = 0) {
-    return http.get('/email/spam', { params: { emailId, size, timeSort } });
+export function emailSpamList(emailId, size, timeSort = 0, labelId = 0) {
+    const params = { emailId, size, timeSort };
+    if (Number(labelId) > 0) params.labelId = Number(labelId);
+    return http.get('/email/spam', { params });
 }
 
 export function emailMarkSpam(emailIds, blockSender = false, expandThread = false) {
@@ -70,8 +77,11 @@ export function emailMarkNotSpam(emailIds, unblockSender = false, expandThread =
     return http.put('/email/notSpam', body);
 }
 
-export function emailSearch(q, accountId, allReceive, cursor, size) {
-    return http.get('/email/search', { params: { q, accountId, allReceive, cursor, size } });
+export function emailSearch(q, accountId, allReceive, cursor, size, labelId = 0, folder = '') {
+    const params = { q, accountId, allReceive, cursor, size };
+    if (Number(labelId) > 0) params.labelId = Number(labelId);
+    if (folder) params.folder = folder;
+    return http.get('/email/search', { params });
 }
 
 export function emailThread(threadId) {

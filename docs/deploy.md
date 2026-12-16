@@ -145,3 +145,12 @@ Nếu máy macOS có đặt `NODE_EXTRA_CA_CERTS` hoặc `SSL_CERT_FILE` khiến
 cd mail-worker
 unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run
 ```
+
+---
+
+## 6. Quy tắc lọc và chuyển tiếp thư (Phase 8)
+
+- Sau khi deploy bản có Phase 8, chạy `POST /api/init` với header `x-init-secret` để chạy migration `v3_7DB` (tạo các bảng `label`, `email_label`, `filter_rule`).
+- **Lưu ý khi dùng hành động "Chuyển tiếp" trong Quy tắc lọc với Cloudflare Email Sending (`send_email` binding):**
+  Cloudflare Email Routing / Send Email chỉ cho phép chuyển tiếp tới các **địa chỉ đích đã được xác minh (Verified Destination Address)** trong mục *Email Routing → Destination addresses* của Cloudflare Dashboard. Nếu địa chỉ đích chưa xác minh, Cloudflare sẽ từ chối gửi (lỗi được ghi vào log của worker, thư gốc vẫn được giữ nguyên trong hộp thư). Khi dùng Resend, giới hạn này không áp dụng.
+

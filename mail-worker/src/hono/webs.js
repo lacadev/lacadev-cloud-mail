@@ -22,4 +22,6 @@ import '../api/telegram-api'
 import '../api/oauth-api'
 import '../api/user-block-api'
 import '../api/signature-api'
+import '../api/label-api'
+import '../api/filter-rule-api'
 export default app;

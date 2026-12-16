@@ -48,8 +48,51 @@ const dbInit = {
 		await this.v3_4DB(c);
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
+		await this.v3_7DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v3_7DB(c) {
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS label (
+				label_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL,
+				name TEXT NOT NULL,
+				color TEXT NOT NULL DEFAULT 'gray',
+				sort INTEGER NOT NULL DEFAULT 0,
+				create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+				UNIQUE(user_id, name)
+			)
+		`).run();
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_label_user ON label(user_id, sort, label_id)`).run();
+
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS email_label (
+				email_id INTEGER NOT NULL,
+				label_id INTEGER NOT NULL,
+				user_id INTEGER NOT NULL,
+				PRIMARY KEY (email_id, label_id)
+			)
+		`).run();
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_label_user_label ON email_label(user_id, label_id)`).run();
+
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS filter_rule (
+				rule_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL,
+				name TEXT NOT NULL,
+				enabled INTEGER NOT NULL DEFAULT 1,
+				sort INTEGER NOT NULL DEFAULT 0,
+				match_json TEXT NOT NULL DEFAULT '{}',
+				action_json TEXT NOT NULL DEFAULT '{}',
+				create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+			)
+		`).run();
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_filter_rule_user ON filter_rule(user_id, sort, rule_id)`).run();
 	},
 
 	async v3_6DB(c) {
