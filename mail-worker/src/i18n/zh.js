@@ -82,6 +82,11 @@ const zh = {
 	invalidDateRange: '日期范围无效',
 	emptyAutoReplyBody: '自动回复内容不能为空',
 	invalidScheduleTime: '定时发送时间必须晚于当前时间',
+	emptySignatureName: '签名名称不能为空',
+	signatureNameTooLong: '签名名称不能超过 50 个字符',
+	signatureContentTooLarge: '签名内容不能超过 200 KB',
+	signatureLimit: '每个用户最多创建 20 个签名',
+	signatureNotFound: '签名不存在',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",

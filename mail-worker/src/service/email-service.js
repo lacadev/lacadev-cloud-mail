@@ -813,9 +813,10 @@ const emailService = {
 			return [ emailResult ];
 		}
 
-		//如果全是站内接收方，直接写入数据库
+		//如果全是站内接收方，直接写入数据库（同时复制 EMBED 行以保护内嵌Logo引用计数）
 		if (allInternal) {
-			await this.HandleOnSiteEmail(c, allRecipients, emailResult, attList, { isAutoReply });
+			const allSenderAtts = await orm(c).select().from(att).where(eq(att.emailId, emailResult.emailId)).all();
+			await this.HandleOnSiteEmail(c, allRecipients, emailResult, allSenderAtts, { isAutoReply });
 		}
 
 		const dateStr = dayjs().format('YYYY-MM-DD');

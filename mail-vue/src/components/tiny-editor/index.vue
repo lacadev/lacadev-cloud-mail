@@ -26,7 +26,19 @@ const props = defineProps({
   },
   editorId: {
     type: String,
-    default: () => `editor-${Date.now()}`
+    default: () => `editor-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  },
+  compact: {
+    type: Boolean,
+    default: false
+  },
+  inlineBase64Image: {
+    type: Boolean,
+    default: false
+  },
+  height: {
+    type: String,
+    default: '100%'
   }
 });
 
@@ -90,8 +102,8 @@ function initEditor() {
   window.tinymce.init({
     selector: `#${props.editorId}`,
     statusbar: false,
-    height: "100%",
-    auto_focus: true,
+    height: props.height || "100%",
+    auto_focus: !props.compact,
     //relative_urls: false,  //阻止 img标签域名和网站域名相同 自动把链接转换相对路径
     //remove_script_host: false, // 阻止删除 URL 中的域名
     forced_root_block: 'div',
@@ -101,8 +113,12 @@ function initEditor() {
          --scrollbar-track-color: ${uiStore.dark ? '#141414' : '#FFFFFF'};
          --scrollbar-thumb-color: ${uiStore.dark ? '#8D9095' : '#A8ABB2'};
     }`,
-    plugins: 'link image advlist lists  emoticons fullscreen  table preview code',
-    toolbar: 'bold emoticons forecolor backcolor italic fontsize | alignleft aligncenter alignright alignjustify | outdent indent |  bullist numlist | link image  | table code preview fullscreen',
+    plugins: props.compact
+      ? 'link image'
+      : 'link image advlist lists  emoticons fullscreen  table preview code',
+    toolbar: props.compact
+      ? 'bold italic forecolor fontsize | alignleft aligncenter alignright | link image'
+      : 'bold emoticons forecolor backcolor italic fontsize | alignleft aligncenter alignright alignjustify | outdent indent |  bullist numlist | link image  | table code preview fullscreen',
     toolbar_mode: 'scrolling',
     font_size_formats: '8px 10px 12px 14px 16px 18px 24px 36px',
     emoticons_search: false,
@@ -111,13 +127,14 @@ function initEditor() {
     menubar: false,
     license_key: 'gpl',
     noneditable_class: 'mceNonEditable',
+    paste_data_images: true,
     setup: (ed) => {
       editor.value = ed;
       ed.on('init', () => {
         ed.setContent(props.defValue);
         isInitialized.value = true;
       });
-      ed.on('input change', () => {
+      ed.on('input change undo redo', () => {
         const content = ed.getContent();
         const text = ed.getContent({format: 'text'});
         emit('change', content, text);
@@ -126,7 +143,7 @@ function initEditor() {
         emit('focus', focus);
       })
     },
-    autofocus: true,
+    autofocus: !props.compact,
     branding: false,
     file_picker_types: 'image',
     image_dimensions: false,
@@ -136,14 +153,19 @@ function initEditor() {
     file_picker_callback: (callback, value, meta) => {
       const input = document.createElement('input');
       input.setAttribute('type', 'file');
-      input.setAttribute('accept', 'image/*');
+      input.setAttribute('accept', 'image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif');
 
       input.addEventListener('change', async (e) => {
         let file = e.target.files[0];
+        if (!file) return;
         const reader = new FileReader();
         reader.onload = () => {
+          if (props.inlineBase64Image) {
+            callback(reader.result, {title: file.name});
+            return;
+          }
           const id = 'blobid' + (new Date()).getTime();
-          const blobCache = tinymce.activeEditor.editorUpload.blobCache;
+          const blobCache = window.tinymce.activeEditor.editorUpload.blobCache;
           const base64 = reader.result.split(',')[1];
           const blobInfo = blobCache.create(id, file, base64);
           blobCache.add(blobInfo);
@@ -160,7 +182,7 @@ function initEditor() {
 
 function focus() {
   nextTick(() => {
-    editor.value.focus()
+    editor.value?.focus?.()
   })
 }
 

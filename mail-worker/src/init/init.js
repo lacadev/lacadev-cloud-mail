@@ -2,6 +2,7 @@ import settingService from '../service/setting-service';
 import emailUtils from '../utils/email-utils';
 import {emailConst} from "../const/entity-const";
 import cryptoUtils from '../utils/crypto-utils';
+import { escapePlainTextToHtml } from '../utils/sanitize-html';
 import { t } from '../i18n/i18n';
 
 const DEF_NOTICE_EN = 'This project is for learning and exchange only. Do not use it for illegal purposes.\n' +
@@ -45,8 +46,71 @@ const dbInit = {
 		await this.v3_2DB(c);
 		await this.v3_3DB(c);
 		await this.v3_4DB(c);
+		await this.v3_5DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v3_5DB(c) {
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS signature (
+				signature_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL,
+				name TEXT NOT NULL,
+				content TEXT NOT NULL DEFAULT '',
+				sort INTEGER NOT NULL DEFAULT 0,
+				create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+				update_time DATETIME DEFAULT CURRENT_TIMESTAMP
+			)
+		`).run();
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_signature_user ON signature(user_id, sort, signature_id)`).run();
+
+		const alterStatements = [
+			`ALTER TABLE account ADD COLUMN sig_new_id INTEGER NOT NULL DEFAULT 0;`,
+			`ALTER TABLE account ADD COLUMN sig_reply_id INTEGER NOT NULL DEFAULT 0;`
+		];
+
+		for (const stmt of alterStatements) {
+			try {
+				await c.env.db.prepare(stmt).run();
+			} catch (e) {
+				console.warn(`跳过字段：${e.message}`);
+			}
+		}
+
+		// Migrate non-empty legacy account.signature into user-owned signature rows (idempotent, no duplicates)
+		const legacyRes = await c.env.db.prepare(`
+			SELECT account_id, user_id, email, signature, sig_new_id, sig_reply_id
+			FROM account
+			WHERE TRIM(COALESCE(signature, '')) != ''
+				AND sig_new_id = 0
+				AND sig_reply_id = 0
+		`).all();
+
+		for (const row of legacyRes.results || []) {
+			const sigName = String(row.email || 'Default').slice(0, 50);
+			const existing = await c.env.db.prepare(
+				`SELECT signature_id FROM signature WHERE user_id = ?1 AND name = ?2 LIMIT 1`
+			).bind(row.user_id, sigName).first();
+
+			if (existing) {
+				continue;
+			}
+
+			const htmlContent = escapePlainTextToHtml(row.signature);
+			const inserted = await c.env.db.prepare(`
+				INSERT INTO signature (user_id, name, content, sort)
+				VALUES (?1, ?2, ?3, 0)
+				RETURNING signature_id
+			`).bind(row.user_id, sigName, htmlContent).first();
+
+			if (inserted?.signature_id) {
+				await c.env.db.prepare(`
+					UPDATE account SET sig_new_id = ?1, sig_reply_id = ?1 WHERE account_id = ?2
+				`).bind(inserted.signature_id, row.account_id).run();
+			}
+		}
 	},
 
 	async v3_4DB(c) {

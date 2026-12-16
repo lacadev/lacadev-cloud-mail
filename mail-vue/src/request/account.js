@@ -16,6 +16,10 @@ export function accountSetSignature(accountId, signature) {
     return http.put('/account/setSignature', { accountId, signature })
 }
 
+export function accountSetSignatureDefaults(accountId, sigNewId, sigReplyId) {
+    return http.put('/account/setSignatureDefaults', { accountId, sigNewId, sigReplyId })
+}
+
 export function accountDelete(accountId) {
     return http.delete('/account/delete', {params: {accountId}})
 }

@@ -83,6 +83,47 @@
           <div class="att-clear" @click="clearContent">
             <Icon icon="icon-park-outline:clear-format" width="24" height="24 "/>
           </div>
+          <el-dropdown trigger="click" @command="handleSignatureCommand">
+            <span class="sig-picker-wrap">
+              <el-tooltip :content="$t('insertSignature')" placement="top" :show-after="300">
+                <button type="button" class="att-sig" :aria-label="$t('insertSignature')">
+                  <Icon icon="mdi:draw-pen" width="22" height="22" />
+                </button>
+              </el-tooltip>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu class="sig-dropdown-menu">
+                <el-dropdown-item command="none">
+                  <div class="sig-menu-item">
+                    <span class="sig-check-slot">
+                      <Icon v-if="activeSignatureId === 0" icon="mdi:check" width="16" height="16" />
+                    </span>
+                    <span>{{ $t('noSignature') }}</span>
+                  </div>
+                </el-dropdown-item>
+                <el-dropdown-item
+                    v-for="sig in userSignatures"
+                    :key="sig.signatureId"
+                    :command="'sig:' + sig.signatureId"
+                >
+                  <div class="sig-menu-item">
+                    <span class="sig-check-slot">
+                      <Icon v-if="activeSignatureId === sig.signatureId" icon="mdi:check" width="16" height="16" />
+                    </span>
+                    <span class="sig-menu-name">{{ sig.name }}</span>
+                  </div>
+                </el-dropdown-item>
+                <el-dropdown-item divided command="manage">
+                  <div class="sig-menu-item">
+                    <span class="sig-check-slot">
+                      <Icon icon="mdi:cog-outline" width="15" height="15" />
+                    </span>
+                    <span>{{ $t('manageSignatures') }}</span>
+                  </div>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <div class="att-list">
             <div class="att-item att-forward" v-for="(item,index) in form.forwardAtts" :key="'fwd-' + item.attId" :title="$t('forwardedAtt')">
               <Icon v-bind="getIconByName(item.filename)"/>
@@ -174,6 +215,8 @@ import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import {emailSend} from "@/request/email.js";
 import {accountList} from "@/request/account.js";
+import {signatureList} from "@/request/signature.js";
+import {sanitizeSignatureHtml} from "@/utils/sanitize-email.js";
 import {hasPerm} from "@/perm/perm.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
@@ -245,24 +288,43 @@ const showBcc = ref(false)
 const ccRef = ref()
 const bccRef = ref()
 const availableAccounts = ref([])
+const userSignatures = ref([])
+const activeSignatureId = ref(0)
+const userManuallyPickedSignature = ref(false)
 const showScheduleDialog = ref(false)
 const scheduleDateTime = ref(null)
 const initialAutoSignature = ref('')
 
-function buildSignatureHtml(signature) {
-  const trimmed = String(signature || '').trim();
-  if (!trimmed) return '';
-  const htmlLines = escapeHtml(trimmed).replace(/\r?\n/g, '<br>');
-  return `<div class="laca-signature" data-signature="1"><br>--<br>${htmlLines}</div>`;
+function buildSignatureHtml(signatureHtml) {
+  const sanitized = sanitizeSignatureHtml(signatureHtml || '').trim();
+  if (!sanitized) return '';
+  return `<div class="laca-signature" data-signature="1">${sanitized}</div>`;
 }
 
-function replaceSignatureInHtml(html, newSignature) {
+function getSignatureContentById(sigId) {
+  const id = Number(sigId) || 0;
+  if (!id) return '';
+  const found = userSignatures.value.find(s => Number(s.signatureId) === id);
+  return found?.content || '';
+}
+
+function getDefaultSigIdForAccount(acc, sendType) {
+  if (!acc) return 0;
+  const isReplyOrForward = sendType === 'reply' || sendType === 'forward';
+  const id = isReplyOrForward ? Number(acc.sigReplyId || 0) : Number(acc.sigNewId || 0);
+  if (!id) return 0;
+  // Ensure the signature still exists in user's signature list
+  const exists = userSignatures.value.some(s => Number(s.signatureId) === id);
+  return exists ? id : 0;
+}
+
+function replaceSignatureInHtml(html, newSignatureHtml) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(`<div>${html || ''}</div>`, 'text/html');
   const root = doc.body.firstElementChild;
   root.querySelectorAll('.laca-signature, [data-signature="1"]').forEach(el => el.remove());
 
-  const sigHtml = buildSignatureHtml(newSignature);
+  const sigHtml = buildSignatureHtml(newSignatureHtml);
   if (sigHtml) {
     const sigDoc = parser.parseFromString(sigHtml, 'text/html');
     const sigNode = sigDoc.body.firstElementChild;
@@ -278,27 +340,22 @@ function replaceSignatureInHtml(html, newSignature) {
 
 async function loadAvailableAccounts() {
   try {
-    let list = [];
-    if (settingStore.settings.manyEmail === 0 && hasPerm('account:query')) {
-      list = await accountList(0, 30) || [];
-    }
+    const [sigRows, accRows] = await Promise.all([
+      signatureList().catch(() => []),
+      (settingStore.settings.manyEmail === 0 && hasPerm('account:query'))
+        ? accountList(0, 30).catch(() => [])
+        : Promise.resolve([])
+    ]);
+    userSignatures.value = Array.isArray(sigRows) ? sigRows : [];
+
+    let list = Array.isArray(accRows) ? accRows : [];
     if (list.length === 0 && userStore.user.account?.accountId) {
-      list = [userStore.user.account];
+      list = [{ ...userStore.user.account }];
     }
-    // Sync current signature changes from userStore / accountStore
-    list = list.map(acc => {
-      if (userStore.user.account?.accountId === acc.accountId && userStore.user.account.signature !== undefined) {
-        return { ...acc, signature: userStore.user.account.signature };
-      }
-      if (accountStore.currentAccount?.accountId === acc.accountId && accountStore.currentAccount.signature !== undefined) {
-        return { ...acc, signature: accountStore.currentAccount.signature };
-      }
-      return acc;
-    });
     availableAccounts.value = list;
   } catch (e) {
     if (userStore.user.account?.accountId) {
-      availableAccounts.value = [userStore.user.account];
+      availableAccounts.value = [{ ...userStore.user.account }];
     }
   }
 }
@@ -312,23 +369,25 @@ function getCurrentSenderAccount() {
     accountId: -1,
     email: userStore.user.email,
     name: userStore.user.name,
-    signature: ''
+    sigNewId: 0,
+    sigReplyId: 0
   };
 }
 
-function onSenderAccountChange(accountId) {
-  const acc = availableAccounts.value.find(a => a.accountId === accountId);
-  if (!acc) return;
-  form.accountId = acc.accountId;
-  form.sendEmail = acc.email;
-  form.name = acc.name;
+function applySignatureById(sigId, { manual = false } = {}) {
+  if (manual) {
+    userManuallyPickedSignature.value = true;
+  }
+  const normalizedId = Number(sigId) || 0;
+  activeSignatureId.value = normalizedId;
+  const sigContent = getSignatureContentById(normalizedId);
 
   const currentHtml = editor.value?.getContent?.() || form.content || '';
-  const wasUnchangedAuto = (
+  const wasUnchangedAuto = !manual && (
     (backReply.content && currentHtml === backReply.content) ||
     (initialAutoSignature.value && currentHtml === initialAutoSignature.value)
   );
-  const nextHtml = replaceSignatureInHtml(currentHtml, acc.signature || '');
+  const nextHtml = replaceSignatureInHtml(currentHtml, sigContent);
   editor.value?.setContent?.(nextHtml);
   form.content = nextHtml;
 
@@ -341,6 +400,40 @@ function onSenderAccountChange(accountId) {
         initialAutoSignature.value = updated;
       }
     });
+  }
+}
+
+function handleSignatureCommand(command) {
+  if (command === 'manage') {
+    const currentEditorHtml = editor.value?.getContent?.() || '';
+    const onlyAutoSig = Boolean(initialAutoSignature.value) && currentEditorHtml === initialAutoSignature.value;
+    show.value = false;
+    if (!form.subject && form.receiveEmail.length === 0 && (!currentEditorHtml || onlyAutoSig)) {
+      resetForm();
+    }
+    router.push({ name: 'setting' });
+    return;
+  }
+  if (command === 'none') {
+    applySignatureById(0, { manual: true });
+    return;
+  }
+  if (String(command).startsWith('sig:')) {
+    const id = Number(String(command).slice(4));
+    applySignatureById(id, { manual: true });
+  }
+}
+
+function onSenderAccountChange(accountId) {
+  const acc = availableAccounts.value.find(a => a.accountId === accountId);
+  if (!acc) return;
+  form.accountId = acc.accountId;
+  form.sendEmail = acc.email;
+  form.name = acc.name;
+
+  if (!userManuallyPickedSignature.value) {
+    const nextSigId = getDefaultSigIdForAccount(acc, form.sendType);
+    applySignatureById(nextSigId, { manual: false });
   }
 }
 
@@ -725,6 +818,8 @@ function resetForm() {
   backReply.ccCount = 0
   backReply.sendType = ''
   initialAutoSignature.value = ''
+  activeSignatureId.value = 0
+  userManuallyPickedSignature.value = false
   editor.value.clearEditor()
 }
 
@@ -750,7 +845,9 @@ async function openForward(email) {
   resetForm();
   await loadAvailableAccounts();
   const senderAcc = getCurrentSenderAccount();
-  const sigHtml = buildSignatureHtml(senderAcc.signature);
+  const defaultSigId = getDefaultSigIdForAccount(senderAcc, 'forward');
+  activeSignatureId.value = defaultSigId;
+  const sigHtml = buildSignatureHtml(getSignatureContentById(defaultSigId));
 
   email.subject = email.subject || ''
 
@@ -779,7 +876,7 @@ async function openForward(email) {
     </div>
     <br>
     <div>${originalBodyHtml(email)}</div>`
-    open({ skipSignature: true })
+    open({ skipSignature: true, skipLoad: true })
 
     nextTick(() => {
       backReply.content = editor.value.getContent()
@@ -798,7 +895,9 @@ async function openReply(email, all = false) {
   resetForm();
   await loadAvailableAccounts();
   const senderAcc = getCurrentSenderAccount();
-  const sigHtml = buildSignatureHtml(senderAcc.signature);
+  const defaultSigId = getDefaultSigIdForAccount(senderAcc, 'reply');
+  activeSignatureId.value = defaultSigId;
+  const sigHtml = buildSignatureHtml(getSignatureContentById(defaultSigId));
 
   email.subject = email.subject || ''
 
@@ -845,7 +944,7 @@ async function openReply(email, all = false) {
         </article>
       </blockquote>
     </div>`
-    open({ skipSignature: true })
+    open({ skipSignature: true, skipLoad: true })
 
     nextTick(() => {
       backReply.content = editor.value.getContent()
@@ -865,14 +964,18 @@ function formatImage(content) {
 }
 
 async function open(options = {}) {
-  await loadAvailableAccounts();
+  if (!options?.skipLoad) {
+    await loadAvailableAccounts();
+  }
   const senderAcc = getCurrentSenderAccount();
   form.sendEmail = senderAcc.email || userStore.user.email;
   form.accountId = senderAcc.accountId || userStore.user.account.accountId;
   form.name = senderAcc.name || userStore.user.name;
 
   if (!options?.skipSignature) {
-    const sigHtml = buildSignatureHtml(senderAcc.signature);
+    const defaultSigId = getDefaultSigIdForAccount(senderAcc, '');
+    activeSignatureId.value = defaultSigId;
+    const sigHtml = buildSignatureHtml(getSignatureContentById(defaultSigId));
     if (sigHtml && !form.content) {
       defValue.value = '';
       setTimeout(() => {
@@ -1075,15 +1178,49 @@ function close() {
 
       .button-item {
         display: grid;
-        grid-template-columns: auto auto 1fr auto;
+        grid-template-columns: auto auto auto 1fr auto;
+        align-items: center;
 
         .att-add {
           cursor: pointer;
+          display: flex;
+          align-items: center;
         }
 
         .att-clear {
           cursor: pointer;
           margin-left: 10px;
+          display: flex;
+          align-items: center;
+        }
+
+        .sig-picker-wrap {
+          display: inline-flex;
+          align-items: center;
+          margin-left: 10px;
+        }
+
+        .att-sig {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 28px;
+          height: 28px;
+          padding: 0;
+          border: none;
+          border-radius: 4px;
+          background: transparent;
+          color: var(--el-text-color-primary);
+          cursor: pointer;
+
+          &:hover {
+            background: var(--light-ill);
+          }
+
+          &:focus-visible {
+            outline: 2px solid var(--el-color-primary);
+            outline-offset: 1px;
+          }
         }
 
         .att-list {
@@ -1240,5 +1377,28 @@ function close() {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.sig-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 140px;
+}
+
+.sig-check-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.sig-menu-name {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

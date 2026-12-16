@@ -410,3 +410,64 @@ Cần duyệt: không có
 Việc chủ dự án phải tự làm:
 1. Nếu muốn bật tự trả lời cho thư từ bên ngoài: gửi một thư thật qua Cloudflare Email Routing, kiểm tra header `Authentication-Results` trên cùng trong `message.raw` rồi điền `auth_serv_id` vào `mail-worker/wrangler.toml` (xem `docs/deploy.md` mục 3.1). Nếu không có header này hoặc chưa cần tự trả lời ra ngoài, giữ nguyên `auth_serv_id = ""`.
 2. Theo dõi log dry-run của dọn đính kèm mồ côi trước khi bật `orphan_cleanup_delete = "true"`.
+
+
+## PHASE 6 READY FOR REVIEW
+Thời gian: 2026-12-15 23:46
+Đã làm: 6.1, 6.2, 6.3, 6.4, 6.5
+Chưa làm / lệch plan (lý do): Không có.
+File đã sửa:
+- mail-worker/src/entity/account.js
+- mail-worker/src/init/init.js
+- mail-worker/src/hono/webs.js
+- mail-worker/src/service/account-service.js
+- mail-worker/src/api/account-api.js
+- mail-worker/src/service/email-service.js
+- mail-worker/src/i18n/en.js
+- mail-worker/src/i18n/vi.js
+- mail-worker/src/i18n/zh.js
+- mail-vue/src/utils/sanitize-email.js
+- mail-vue/src/request/account.js
+- mail-vue/src/components/tiny-editor/index.vue
+- mail-vue/src/views/setting/index.vue
+- mail-vue/src/layout/write/index.vue
+- mail-vue/src/i18n/en.js
+- mail-vue/src/i18n/vi.js
+- mail-vue/src/i18n/zh.js
+File mới:
+- mail-worker/src/entity/signature.js
+- mail-worker/src/utils/sanitize-html.js
+- mail-worker/src/service/signature-service.js
+- mail-worker/src/api/signature-api.js
+- mail-worker/test/phase6-signature.spec.js
+- mail-vue/src/request/signature.js
+Migration mới: `v3_5DB` trong `mail-worker/src/init/init.js` (idempotent):
+- Tạo bảng `signature` (`signature_id`, `user_id`, `name`, `content`, `sort`, `create_time`, `update_time`) và index `idx_signature_user(user_id)`.
+- Thêm 2 cột `sig_new_id INTEGER DEFAULT 0`, `sig_reply_id INTEGER DEFAULT 0` vào bảng `account` (giữ nguyên cột `account.signature`).
+- Chuyển dữ liệu cũ: mỗi `account` có `signature` khác rỗng và chưa có `sig_new_id`/`sig_reply_id` → tạo 1 dòng `signature` cho `user_id` (tên = địa chỉ email cắt ≤ 50 ký tự, nội dung = text cũ đã escape HTML và đổi `\n` → `<br>`), rồi gán `sig_new_id` và `sig_reply_id` trỏ tới dòng đó; kiểm tra trùng `(user_id, name)` để chạy lại `POST /api/init` không tạo trùng.
+Key i18n mới:
+- Backend (`mail-worker/src/i18n/{en,vi,zh}.js`): `emptySignatureName`, `signatureNameTooLong`, `signatureContentTooLarge`, `signatureLimit`, `signatureNotFound`.
+- Frontend (`mail-vue/src/i18n/{en,vi,zh}.js`): `createSignature`, `renameSignature`, `signatureNamePlaceholder`, `emptySignatureNameMsg`, `signatureNameTooLongMsg`, `signatureLimitMsg`, `signatureTooLargeMsg`, `deleteSignatureConfirm`, `noSignaturesYet`, `selectOrCreateSignature`, `hidePreview`, `signaturePreview`, `emptySignaturePreview`, `signatureDefaults`, `forNewEmails`, `forRepliesForwards`, `noSignature`, `insertSignature`, `manageSignatures` (đã kiểm tra 0 ký tự `@` chưa escape).
+Chi tiết thực hiện:
+- **6.1 & 6.2 Backend:**
+  - Bộ lọc HTML phía server `sanitizeSignatureHtml` dùng `linkedom` (`mail-worker/src/utils/sanitize-html.js`): xoá bỏ `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, `<style>`, `<svg>`, mọi thuộc tính `on*`, URL `javascript:`/`vbscript:`/`data:text/html`/`data:image/svg+xml`, chỉ cho phép ảnh raster `data:image/(png|jpeg|jpg|gif|webp|bmp|avif);base64,...` hoặc `http(s)` ở `img[src]` và `http(s)/mailto/tel` ở `a[href]`, lọc `url()`/`expression()` trong inline `style`.
+  - API chữ ký: `GET /signature/list`, `POST /signature/add`, `PUT /signature/set`, `DELETE /signature/delete` (hỗ trợ cả query `?signatureId=` và JSON body), và `PUT /account/setSignatureDefaults` (`{ accountId, sigNewId, sigReplyId }`). Kiểm tra quyền sở hữu chặt theo `userId` ở cả 5 API; giới hạn tối đa 20 chữ ký/user, tên ≤ 50 ký tự, nội dung ≤ 200 KB; xoá chữ ký tự đặt `sig_new_id`/`sig_reply_id` của các account đang trỏ tới về `0`. Giữ nguyên route cũ `PUT /account/setSignature` để tương thích ngược.
+  - Cập nhật `emailService.send` khi gửi thư nội bộ (`allInternal`) để truyền luôn danh sách `attachments` (bao gồm ảnh nhúng `EMBED` từ logo base64 đã chuyển bởi `attService.toImageUrlHtml`) vào `HandleOnSiteEmail`, đảm bảo người nhận nội bộ có bản ghi `attachments` hợp lệ và hiển thị đúng ảnh logo.
+- **6.3 Cài đặt → Chữ ký (`views/setting/index.vue`, `components/tiny-editor/index.vue`):**
+  - Mở rộng `tinyEditor` thêm prop `compact`, `inlineBase64Image`, `height` (toolbar gọn gồm đậm, nghiêng, màu chữ, cỡ chữ, căn lề, link, ảnh; chèn ảnh nhúng trực tiếp dạng base64 thay vì `blob:`).
+  - Bố cục 2 cột kiểu Gmail (xếp chồng trên màn ≤ 767px, không tràn ngang ở 375px): trái là danh sách tên chữ ký + đổi tên + xoá có xác nhận + nút tạo mới; phải là trình soạn thảo chữ ký đang chọn + bộ đếm dung lượng `KB / 200 KB` + nút Lưu + xem trước qua `<ShadowHtml>` đã lọc bằng `sanitizeSignatureHtml` (DOMPurify).
+  - Khối **Chữ ký mặc định** bên dưới: mỗi địa chỉ email có 2 ô chọn `Cho thư mới` và `Khi trả lời / chuyển tiếp`. Bỏ hoàn toàn gọi `accountSetSignature` cũ ở frontend.
+- **6.4 Khung soạn thư (`layout/write/index.vue`):**
+  - Soạn thư mới tự chèn `sigNewId`, Trả lời/Trả lời tất cả/Chuyển tiếp tự chèn `sigReplyId` đặt phía trên khối trích dẫn; bỏ dấu `--` bắt buộc nhưng giữ vỏ `<div class="laca-signature" data-signature="1">…</div>` và luôn lọc qua `sanitizeSignatureHtml` (DOMPurify) trước khi chèn.
+  - Nút cây bút ở thanh công cụ dưới cùng mở menu chọn `Không có chữ ký`, các chữ ký đã tạo (có dấu tick đánh dấu chữ ký đang chèn), hoặc `Quản lý chữ ký...` (đóng khung soạn và mở trang Cài đặt); chuyển chữ ký thay thế đúng khối hiện tại, không chèn trùng.
+  - Đổi địa chỉ gửi tự cập nhật chữ ký theo mặc định của địa chỉ mới nếu người dùng chưa tự chọn tay chữ ký từ menu.
+- **6.5 Test backend (`mail-worker/test/phase6-signature.spec.js`):**
+  - Kiểm tra migration `v3_5DB` chuyển chữ ký cũ và tính idempotent khi chạy lại `POST /api/init`; kiểm tra `sanitizeSignatureHtml`; kiểm tra cách ly sở hữu ở cả 5 API; kiểm tra giới hạn 20 chữ ký / 50 ký tự tên / 200 KB nội dung; kiểm tra xoá chữ ký reset account về 0; kiểm tra gửi thư nội bộ có logo PNG base64 được chuyển sang `{{domain}}attachments/...`, lưu trong KV/attachment `EMBED` cho người nhận và truy xuất được qua `/attachments/...`.
+Kiểm tra:
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 5 passed (5) | Tests 50 passed (50)` (`index.spec.js`: 6, `phase1-security.spec.js`: 21, `phase3-mailbox.spec.js`: 11, `phase4-compose.spec.js`: 7, `phase6-signature.spec.js`: 5)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.59s`
+- Kiểm tra tĩnh: 0 ký tự `@` chưa escape trong `mail-vue/src/i18n/{en,vi,zh}.js`; 0 `v-perm` trên `<el-tooltip>`.
+Cần duyệt: không có (không cài thêm package, không xoá file).
+Việc chủ dự án phải tự làm:
+1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_5DB` (tạo bảng `signature`, thêm cột `sig_new_id`/`sig_reply_id` và tự chuyển đổi chữ ký plain-text cũ sang bảng mới).
+

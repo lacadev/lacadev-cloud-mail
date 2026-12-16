@@ -82,6 +82,11 @@ const vi = {
 	invalidDateRange: 'Khoảng ngày không hợp lệ',
 	emptyAutoReplyBody: 'Nội dung tự trả lời không được để trống',
 	invalidScheduleTime: 'Thời gian hẹn gửi phải ở trong tương lai',
+	emptySignatureName: 'Tên chữ ký không được để trống',
+	signatureNameTooLong: 'Tên chữ ký không được vượt quá 50 ký tự',
+	signatureContentTooLarge: 'Nội dung chữ ký không được vượt quá 200 KB',
+	signatureLimit: 'Tối đa 20 chữ ký cho mỗi tài khoản',
+	signatureNotFound: 'Không tìm thấy chữ ký',
 	perms: {
 		"邮件": "Thư",
 		"邮件发送": "Gửi thư",

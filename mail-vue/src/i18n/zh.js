@@ -451,6 +451,25 @@ const zh = {
     cancelScheduleSuccessMsg: '已取消定时发送',
     scheduledFor: '计划于 {time} 发送',
     emptyScheduledTitle: '暂无定时发送的邮件',
-    emptyScheduledDesc: '设置定时发送的邮件将显示在这里'
+    emptyScheduledDesc: '设置定时发送的邮件将显示在这里',
+    createSignature: '创建签名',
+    renameSignature: '重命名签名',
+    signatureNamePlaceholder: '签名名称（例如：工作、个人）',
+    emptySignatureNameMsg: '签名名称不能为空',
+    signatureNameTooLongMsg: '签名名称不能超过 50 个字符',
+    signatureLimitMsg: '最多可创建 20 个签名',
+    signatureTooLargeMsg: '签名内容超过 200 KB 限制',
+    deleteSignatureConfirm: '确认删除签名 "{name}"？',
+    noSignaturesYet: '暂无签名',
+    selectOrCreateSignature: '选择一个签名或创建新签名以开始编辑',
+    hidePreview: '隐藏预览',
+    signaturePreview: '预览',
+    emptySignaturePreview: '签名内容为空',
+    signatureDefaults: '默认签名设置',
+    forNewEmails: '新邮件默认签名',
+    forRepliesForwards: '回复 / 转发默认签名',
+    noSignature: '无签名',
+    insertSignature: '插入签名',
+    manageSignatures: '管理签名...'
 }
 export default zh

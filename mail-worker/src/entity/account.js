@@ -12,5 +12,7 @@ export const account = sqliteTable('account', {
 	sort: integer('sort').default(0).notNull(),
 	isDel: integer('is_del').default(0).notNull(),
 	signature: text('signature').default('').notNull(),
+	sigNewId: integer('sig_new_id').default(0).notNull(),
+	sigReplyId: integer('sig_reply_id').default(0).notNull(),
 });
 export default account

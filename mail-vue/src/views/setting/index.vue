@@ -69,41 +69,131 @@
           </div>
         </div>
 
-        <!-- Card 3: Email Signature -->
+        <!-- Card 3: Gmail-style Email Signatures -->
         <div class="settings-card">
           <div class="card-title">{{ $t('emailSignature') }}</div>
           <div class="card-content">
-            <div class="setting-row" v-if="signatureAccounts.length > 1">
-              <div class="row-label">{{ $t('emailAccount') }}</div>
-              <div class="row-value">
-                <el-select
-                    v-model="selectedSignatureAccountId"
-                    class="signature-account-select"
-                    @change="onSignatureAccountChange"
-                >
-                  <el-option
-                      v-for="acc in signatureAccounts"
-                      :key="acc.accountId"
-                      :label="acc.email"
-                      :value="acc.accountId"
-                  />
-                </el-select>
+            <div class="sig-manager">
+              <div class="sig-list-col">
+                <div class="sig-list" v-if="signatures.length > 0">
+                  <div
+                      v-for="sig in signatures"
+                      :key="sig.signatureId"
+                      class="sig-list-item"
+                      :class="{ 'is-active': selectedSignatureId === sig.signatureId }"
+                      @click="selectSignature(sig)"
+                  >
+                    <span class="sig-item-name" :title="sig.name">{{ sig.name }}</span>
+                    <div class="sig-item-actions" @click.stop>
+                      <el-tooltip :content="$t('rename')" placement="top" :show-after="300">
+                        <button
+                            type="button"
+                            class="icon-btn sig-action-btn"
+                            :aria-label="$t('rename')"
+                            @click="openRenameSignature(sig)"
+                        >
+                          <Icon icon="lsicon:edit-outline" width="15" height="15" />
+                        </button>
+                      </el-tooltip>
+                      <el-tooltip :content="$t('delete')" placement="top" :show-after="300">
+                        <button
+                            type="button"
+                            class="icon-btn sig-action-btn"
+                            :aria-label="$t('delete')"
+                            @click="confirmDeleteSignature(sig)"
+                        >
+                          <Icon icon="uiw:delete" width="14" height="14" />
+                        </button>
+                      </el-tooltip>
+                    </div>
+                  </div>
+                </div>
+                <div v-else class="sig-empty-hint">{{ $t('noSignaturesYet') }}</div>
+                <el-button size="small" class="sig-create-btn" @click="openCreateSignature">
+                  <Icon icon="material-symbols:add-rounded" width="16" height="16" style="margin-right: 4px" />
+                  <span>{{ $t('createSignature') }}</span>
+                </el-button>
+              </div>
+
+              <div class="sig-editor-col">
+                <template v-if="activeSignature">
+                  <div class="sig-editor-box">
+                    <tinyEditor
+                        ref="sigEditorRef"
+                        editor-id="setting-signature-editor"
+                        :def-value="sigEditorDefValue"
+                        :compact="true"
+                        :inline-base64-image="true"
+                        height="220px"
+                        @change="onSigEditorChange"
+                    />
+                  </div>
+                  <div class="sig-editor-footer">
+                    <span class="sig-byte-counter" :class="{ 'is-over': signatureBytes > MAX_SIG_BYTES }">
+                      {{ formatSigKb(signatureBytes) }} / 200 KB
+                    </span>
+                    <div class="sig-footer-actions">
+                      <el-button size="small" @click="showSigPreview = !showSigPreview">
+                        {{ showSigPreview ? $t('hidePreview') : $t('preview') }}
+                      </el-button>
+                      <el-button size="small" type="primary" :loading="signatureLoading" @click="saveActiveSignature">
+                        {{ $t('save') }}
+                      </el-button>
+                    </div>
+                  </div>
+                  <div v-if="showSigPreview" class="sig-preview-box">
+                    <div class="sig-preview-label">{{ $t('signaturePreview') }}</div>
+                    <ShadowHtml v-if="sanitizedPreviewHtml" :html="sanitizedPreviewHtml" />
+                    <div v-else class="sig-empty-hint">{{ $t('emptySignaturePreview') }}</div>
+                  </div>
+                </template>
+                <div v-else class="sig-editor-placeholder">
+                  {{ $t('selectOrCreateSignature') }}
+                </div>
               </div>
             </div>
-            <div class="setting-row align-top">
-              <div class="row-label">{{ $t('signatureContent') }}</div>
-              <div class="row-value signature-editor-col">
-                <el-input
-                    v-model="signatureText"
-                    type="textarea"
-                    :rows="4"
-                    :maxlength="4000"
-                    :placeholder="$t('signaturePlaceholder')"
-                />
-                <div class="card-action-row">
-                  <el-button size="small" type="primary" :loading="signatureLoading" @click="saveSignature">
-                    {{ $t('save') }}
-                  </el-button>
+
+            <div class="sig-defaults-section" v-if="signatureAccounts.length > 0">
+              <div class="sig-defaults-title">{{ $t('signatureDefaults') }}</div>
+              <div class="sig-defaults-list">
+                <div v-for="acc in signatureAccounts" :key="acc.accountId" class="sig-default-row">
+                  <div class="sig-default-email" :title="acc.email">{{ acc.email }}</div>
+                  <div class="sig-default-selects">
+                    <div class="sig-default-field">
+                      <span class="sig-default-label">{{ $t('forNewEmails') }}</span>
+                      <el-select
+                          :model-value="acc.sigNewId || 0"
+                          size="small"
+                          class="sig-default-select"
+                          @change="val => onDefaultSigChange(acc, 'sigNewId', val)"
+                      >
+                        <el-option :label="$t('noSignature')" :value="0" />
+                        <el-option
+                            v-for="sig in signatures"
+                            :key="sig.signatureId"
+                            :label="sig.name"
+                            :value="sig.signatureId"
+                        />
+                      </el-select>
+                    </div>
+                    <div class="sig-default-field">
+                      <span class="sig-default-label">{{ $t('forRepliesForwards') }}</span>
+                      <el-select
+                          :model-value="acc.sigReplyId || 0"
+                          size="small"
+                          class="sig-default-select"
+                          @change="val => onDefaultSigChange(acc, 'sigReplyId', val)"
+                      >
+                        <el-option :label="$t('noSignature')" :value="0" />
+                        <el-option
+                            v-for="sig in signatures"
+                            :key="sig.signatureId"
+                            :label="sig.name"
+                            :value="sig.signatureId"
+                        />
+                      </el-select>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -226,18 +316,40 @@
         <el-button type="primary" :loading="setPwdLoading" @click="submitPwd">{{ $t('save') }}</el-button>
       </div>
     </el-dialog>
+
+    <el-dialog
+        v-model="sigNameDialogShow"
+        :title="sigNameDialogMode === 'create' ? $t('createSignature') : $t('renameSignature')"
+        class="pwd-dialog"
+    >
+      <div class="update-pwd">
+        <el-input
+            v-model="sigNameInput"
+            :maxlength="50"
+            show-word-limit
+            :placeholder="$t('signatureNamePlaceholder')"
+            @keyup.enter="submitSignatureName"
+        />
+        <el-button type="primary" :loading="sigNameSaving" @click="submitSignatureName">{{ $t('save') }}</el-button>
+      </div>
+    </el-dialog>
   </el-scrollbar>
 </template>
 <script setup>
-import {reactive, ref, defineOptions, onMounted, onActivated} from 'vue'
+import {computed, reactive, ref, defineOptions, onMounted, onActivated, nextTick} from 'vue'
+import {Icon} from "@iconify/vue";
+import tinyEditor from "@/components/tiny-editor/index.vue";
+import ShadowHtml from "@/components/shadow-html/index.vue";
 import {resetPassword, userDelete, updatePreferences, blockList, blockAdd, blockDelete, getAutoReply, setAutoReply} from "@/request/my.js";
+import {signatureList, signatureAdd, signatureSet, signatureDelete} from "@/request/signature.js";
 import {useUserStore} from "@/store/user.js";
 import router from "@/router/index.js";
-import {accountList, accountSetName, accountSetSignature} from "@/request/account.js";
+import {accountList, accountSetName, accountSetSignatureDefaults} from "@/request/account.js";
 import {useAccountStore} from "@/store/account.js";
 import {useI18n} from "vue-i18n";
 import {useSettingStore} from "@/store/setting.js";
 import {hasPerm} from "@/perm/perm.js";
+import {sanitizeSignatureHtml} from "@/utils/sanitize-email.js";
 
 const { t } = useI18n()
 const accountStore = useAccountStore()
@@ -252,10 +364,23 @@ const threadModeLoading = ref(false)
 const blockedList = ref([])
 const newBlockPattern = ref('')
 const blockAddLoading = ref(false)
+const MAX_SIG_COUNT = 20
+const MAX_SIG_BYTES = 200 * 1024
+const textEncoder = new TextEncoder()
+
 const signatureAccounts = ref([])
-const selectedSignatureAccountId = ref(null)
-const signatureText = ref('')
+const signatures = ref([])
+const selectedSignatureId = ref(null)
+const sigEditorRef = ref(null)
+const sigEditorDefValue = ref('')
+const editingSignatureContent = ref('')
 const signatureLoading = ref(false)
+const showSigPreview = ref(false)
+const sigNameDialogShow = ref(false)
+const sigNameDialogMode = ref('create')
+const sigNameTargetId = ref(null)
+const sigNameInput = ref('')
+const sigNameSaving = ref(false)
 const autoReplyLoading = ref(false)
 const autoReplyForm = reactive({
   enabled: 0,
@@ -265,51 +390,161 @@ const autoReplyForm = reactive({
   end: ''
 })
 
+const activeSignature = computed(() =>
+  signatures.value.find(s => s.signatureId === selectedSignatureId.value) || null
+)
+
+const signatureBytes = computed(() =>
+  textEncoder.encode(String(editingSignatureContent.value || '')).byteLength
+)
+
+const sanitizedPreviewHtml = computed(() =>
+  sanitizeSignatureHtml(editingSignatureContent.value)
+)
+
 defineOptions({
   name: 'setting'
 })
 
-async function loadSignatureAccounts() {
+function formatSigKb(bytes) {
+  return (bytes / 1024).toFixed(1) + ' KB'
+}
+
+async function loadSignaturesAndAccounts() {
   try {
-    let list = [];
-    if (hasPerm('account:query')) {
-      list = await accountList(0, 30) || [];
-    }
+    const [sigRows, accRows] = await Promise.all([
+      signatureList().catch(() => []),
+      hasPerm('account:query') ? accountList(0, 30).catch(() => []) : Promise.resolve([])
+    ]);
+
+    signatures.value = Array.isArray(sigRows) ? sigRows : [];
+
+    let list = Array.isArray(accRows) ? accRows : [];
     if (list.length === 0 && userStore.user.account?.accountId) {
-      list = [userStore.user.account];
+      list = [{ ...userStore.user.account }];
     }
     signatureAccounts.value = list;
-    const targetId = selectedSignatureAccountId.value && list.some(a => a.accountId === selectedSignatureAccountId.value)
-      ? selectedSignatureAccountId.value
-      : (accountStore.currentAccountId && list.some(a => a.accountId === accountStore.currentAccountId)
-          ? accountStore.currentAccountId
-          : list[0]?.accountId);
-    selectedSignatureAccountId.value = targetId || null;
-    const found = list.find(a => a.accountId === targetId);
-    signatureText.value = found?.signature || '';
+
+    if (signatures.value.length > 0) {
+      const stillExists = signatures.value.find(s => s.signatureId === selectedSignatureId.value);
+      selectSignature(stillExists || signatures.value[0]);
+    } else {
+      selectedSignatureId.value = null;
+      sigEditorDefValue.value = '';
+      editingSignatureContent.value = '';
+    }
   } catch (e) {
     console.error(e);
   }
 }
 
-function onSignatureAccountChange(accountId) {
-  const found = signatureAccounts.value.find(a => a.accountId === accountId);
-  signatureText.value = found?.signature || '';
+function selectSignature(sig) {
+  selectedSignatureId.value = sig.signatureId;
+  const html = sig.content || '';
+  editingSignatureContent.value = html;
+  sigEditorDefValue.value = html;
+  nextTick(() => {
+    sigEditorRef.value?.setContent?.(html);
+  });
 }
 
-async function saveSignature() {
-  if (!selectedSignatureAccountId.value) return;
+function onSigEditorChange(content) {
+  editingSignatureContent.value = content || '';
+}
+
+function openCreateSignature() {
+  if (signatures.value.length >= MAX_SIG_COUNT) {
+    ElMessage({
+      message: t('signatureLimitMsg'),
+      type: 'error',
+      plain: true,
+    });
+    return;
+  }
+  sigNameDialogMode.value = 'create';
+  sigNameTargetId.value = null;
+  sigNameInput.value = '';
+  sigNameDialogShow.value = true;
+}
+
+function openRenameSignature(sig) {
+  sigNameDialogMode.value = 'rename';
+  sigNameTargetId.value = sig.signatureId;
+  sigNameInput.value = sig.name;
+  sigNameDialogShow.value = true;
+}
+
+async function submitSignatureName() {
+  const name = String(sigNameInput.value || '').trim();
+  if (!name) {
+    ElMessage({
+      message: t('emptySignatureNameMsg'),
+      type: 'error',
+      plain: true,
+    });
+    return;
+  }
+  if (name.length > 50) {
+    ElMessage({
+      message: t('signatureNameTooLongMsg'),
+      type: 'error',
+      plain: true,
+    });
+    return;
+  }
+
+  sigNameSaving.value = true;
+  try {
+    if (sigNameDialogMode.value === 'create') {
+      const created = await signatureAdd({ name, content: '' });
+      signatures.value.push(created);
+      selectSignature(created);
+    } else {
+      const target = signatures.value.find(s => s.signatureId === sigNameTargetId.value);
+      if (target) {
+        const content = target.signatureId === selectedSignatureId.value
+          ? (sigEditorRef.value?.getContent?.() ?? editingSignatureContent.value)
+          : target.content;
+        const updated = await signatureSet({ signatureId: target.signatureId, name, content });
+        target.name = updated.name;
+        target.content = updated.content;
+      }
+    }
+    sigNameDialogShow.value = false;
+    ElMessage({
+      message: t('saveSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+  } finally {
+    sigNameSaving.value = false;
+  }
+}
+
+async function saveActiveSignature() {
+  if (!activeSignature.value) return;
+  const content = sigEditorRef.value?.getContent?.() ?? editingSignatureContent.value;
+  editingSignatureContent.value = content;
+
+  if (textEncoder.encode(String(content || '')).byteLength > MAX_SIG_BYTES) {
+    ElMessage({
+      message: t('signatureTooLargeMsg'),
+      type: 'error',
+      plain: true,
+    });
+    return;
+  }
+
   signatureLoading.value = true;
   try {
-    await accountSetSignature(selectedSignatureAccountId.value, signatureText.value);
-    const found = signatureAccounts.value.find(a => a.accountId === selectedSignatureAccountId.value);
-    if (found) found.signature = signatureText.value;
-    if (userStore.user.account?.accountId === selectedSignatureAccountId.value) {
-      userStore.user.account.signature = signatureText.value;
-    }
-    if (accountStore.currentAccount?.accountId === selectedSignatureAccountId.value) {
-      accountStore.currentAccount.signature = signatureText.value;
-    }
+    const updated = await signatureSet({
+      signatureId: activeSignature.value.signatureId,
+      name: activeSignature.value.name,
+      content
+    });
+    activeSignature.value.content = updated.content;
+    editingSignatureContent.value = updated.content;
+    sigEditorDefValue.value = updated.content;
     ElMessage({
       message: t('saveSuccessMsg'),
       type: 'success',
@@ -317,6 +552,73 @@ async function saveSignature() {
     });
   } finally {
     signatureLoading.value = false;
+  }
+}
+
+function confirmDeleteSignature(sig) {
+  ElMessageBox.confirm(t('deleteSignatureConfirm', { name: sig.name }), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(async () => {
+    await signatureDelete(sig.signatureId);
+    signatures.value = signatures.value.filter(s => s.signatureId !== sig.signatureId);
+    signatureAccounts.value.forEach(acc => {
+      if (acc.sigNewId === sig.signatureId) acc.sigNewId = 0;
+      if (acc.sigReplyId === sig.signatureId) acc.sigReplyId = 0;
+    });
+    if (userStore.user.account) {
+      if (userStore.user.account.sigNewId === sig.signatureId) userStore.user.account.sigNewId = 0;
+      if (userStore.user.account.sigReplyId === sig.signatureId) userStore.user.account.sigReplyId = 0;
+    }
+    if (accountStore.currentAccount) {
+      if (accountStore.currentAccount.sigNewId === sig.signatureId) accountStore.currentAccount.sigNewId = 0;
+      if (accountStore.currentAccount.sigReplyId === sig.signatureId) accountStore.currentAccount.sigReplyId = 0;
+    }
+    if (selectedSignatureId.value === sig.signatureId) {
+      if (signatures.value.length > 0) {
+        selectSignature(signatures.value[0]);
+      } else {
+        selectedSignatureId.value = null;
+        sigEditorDefValue.value = '';
+        editingSignatureContent.value = '';
+      }
+    }
+    ElMessage({
+      message: t('delSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+  }).catch(() => {});
+}
+
+async function onDefaultSigChange(acc, field, val) {
+  const prevNew = acc.sigNewId || 0;
+  const prevReply = acc.sigReplyId || 0;
+  const nextNew = field === 'sigNewId' ? val : prevNew;
+  const nextReply = field === 'sigReplyId' ? val : prevReply;
+
+  acc.sigNewId = nextNew;
+  acc.sigReplyId = nextReply;
+
+  try {
+    await accountSetSignatureDefaults(acc.accountId, nextNew, nextReply);
+    if (userStore.user.account?.accountId === acc.accountId) {
+      userStore.user.account.sigNewId = nextNew;
+      userStore.user.account.sigReplyId = nextReply;
+    }
+    if (accountStore.currentAccount?.accountId === acc.accountId) {
+      accountStore.currentAccount.sigNewId = nextNew;
+      accountStore.currentAccount.sigReplyId = nextReply;
+    }
+    ElMessage({
+      message: t('saveSuccessMsg'),
+      type: 'success',
+      plain: true,
+    });
+  } catch (e) {
+    acc.sigNewId = prevNew;
+    acc.sigReplyId = prevReply;
   }
 }
 
@@ -367,14 +669,14 @@ async function loadBlockList() {
 onMounted(() => {
   threadMode.value = userStore.user.threadMode ?? 1
   loadBlockList()
-  loadSignatureAccounts()
+  loadSignaturesAndAccounts()
   loadAutoReply()
 })
 
 onActivated(() => {
   threadMode.value = userStore.user.threadMode ?? 1
   loadBlockList()
-  loadSignatureAccounts()
+  loadSignaturesAndAccounts()
   loadAutoReply()
 })
 
@@ -725,8 +1027,220 @@ function submitPwd() {
   min-width: 0;
 }
 
-.signature-account-select {
-  width: min(280px, 100%);
+.sig-manager {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  gap: 16px;
+  min-width: 0;
+
+  @media (max-width: 767px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sig-list-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sig-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  overflow: hidden;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.sig-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 8px 7px 10px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  transition: background-color 0.15s ease;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &:hover {
+    background: var(--el-fill-color-lighter);
+  }
+
+  &.is-active {
+    background: var(--el-fill-color-light);
+    font-weight: 600;
+  }
+}
+
+.sig-item-name {
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.sig-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.sig-action-btn {
+  width: 26px !important;
+  height: 26px !important;
+  min-width: 26px !important;
+  min-height: 26px !important;
+}
+
+.sig-create-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.sig-empty-hint {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.sig-editor-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sig-editor-box {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  overflow: hidden;
+  min-height: 220px;
+}
+
+.sig-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sig-byte-counter {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+
+  &.is-over {
+    color: var(--el-color-danger);
+    font-weight: 600;
+  }
+}
+
+.sig-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sig-preview-box {
+  border: 1px dashed var(--el-border-color);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--el-fill-color-lighter);
+}
+
+.sig-preview-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 6px;
+}
+
+.sig-editor-placeholder {
+  border: 1px dashed var(--el-border-color);
+  border-radius: 6px;
+  min-height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.sig-defaults-section {
+  border-top: 1px solid var(--el-border-color-lighter);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sig-defaults-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.sig-defaults-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sig-default-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+
+.sig-default-email {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sig-default-selects {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sig-default-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sig-default-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.sig-default-select {
+  width: 100%;
 }
 
 .signature-editor-col {

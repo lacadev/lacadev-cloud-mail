@@ -451,7 +451,26 @@ const vi = {
     cancelScheduleSuccessMsg: 'Đã huỷ hẹn gửi',
     scheduledFor: 'Sẽ được gửi vào lúc {time}',
     emptyScheduledTitle: 'Chưa có thư hẹn gửi',
-    emptyScheduledDesc: 'Các thư được hẹn giờ gửi sau sẽ hiển thị tại đây'
+    emptyScheduledDesc: 'Các thư được hẹn giờ gửi sau sẽ hiển thị tại đây',
+    createSignature: 'Tạo chữ ký',
+    renameSignature: 'Đổi tên chữ ký',
+    signatureNamePlaceholder: 'Tên chữ ký (vd: Công việc, Cá nhân)',
+    emptySignatureNameMsg: 'Tên chữ ký không được để trống',
+    signatureNameTooLongMsg: 'Tên chữ ký không được vượt quá 50 ký tự',
+    signatureLimitMsg: 'Bạn chỉ có thể tạo tối đa 20 chữ ký',
+    signatureTooLargeMsg: 'Nội dung chữ ký vượt quá giới hạn 200 KB',
+    deleteSignatureConfirm: 'Xác nhận xoá chữ ký "{name}"?',
+    noSignaturesYet: 'Chưa có chữ ký nào',
+    selectOrCreateSignature: 'Chọn một chữ ký hoặc tạo chữ ký mới để bắt đầu chỉnh sửa',
+    hidePreview: 'Ẩn xem trước',
+    signaturePreview: 'Xem trước',
+    emptySignaturePreview: 'Chữ ký đang trống',
+    signatureDefaults: 'Chữ ký mặc định',
+    forNewEmails: 'Cho thư mới',
+    forRepliesForwards: 'Khi trả lời / chuyển tiếp',
+    noSignature: 'Không có chữ ký',
+    insertSignature: 'Chèn chữ ký',
+    manageSignatures: 'Quản lý chữ ký...'
 }
 
 export default vi

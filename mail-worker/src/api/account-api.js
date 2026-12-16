@@ -28,6 +28,11 @@ app.put('/account/setSignature', async (c) => {
 	return c.json(result.ok(data));
 });
 
+app.put('/account/setSignatureDefaults', async (c) => {
+	const data = await accountService.setSignatureDefaults(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
 app.put('/account/setAllReceive', async (c) => {
 	await accountService.setAllReceive(c, await c.req.json(), userContext.getUserId(c));
 	return c.json(result.ok());

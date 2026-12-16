@@ -231,3 +231,30 @@ Thời gian: 2026-12-15 22:50
 - N1 đạt: cursor lưu KV giữa các lần cron, quét hết thì xoá cursor.
 Lưu ý cho chủ dự án: mặc định `auth_serv_id = ""` nên **tự trả lời cho thư từ bên ngoài đang tắt**
 cho tới khi điền giá trị thật (docs/deploy.md mục 3.1). Thư nội bộ vẫn tự trả lời bình thường.
+
+## PHASE 6 CHANGES REQUESTED
+Thời gian: 2026-12-16 00:10
+Đã kiểm: đọc diff 24 file; `npx vitest run` → 5 files / 50 tests pass; build OK. Chạy worker riêng
+(migration `v3_5DB` qua `POST /api/init` → success) + Playwright.
+
+Đạt:
+- API: lọc HTML đúng (giữ `<b>`, link https, logo PNG base64; bỏ `onerror`, `javascript:`, `<script>`,
+  `<svg onload>`, `data:image/svg+xml`). User khác sửa/xoá/dùng chữ ký của alice → "Signature not found";
+  đặt mặc định cho account của alice → "does not belong"; không thấy trong list; 210 KB → bị chặn.
+- Cài đặt: 2 cột, danh sách + trình soạn + khối "Chữ ký mặc định" (2 ô chọn mỗi địa chỉ). en/vi,
+  1280/375, dark: không cuộn ngang, không lỗi console.
+- Soạn thư mới chèn chữ ký `Work` (có logo); menu bút đổi sang `Short` rồi về `Work`, luôn chỉ 1 khối;
+  trả lời chèn `Short` (mặc định trả lời) **phía trên** phần trích dẫn.
+
+**R1 — Bộ đếm KB và Xem trước sai khi mới mở trang** (`views/setting/index.vue` `selectSignature`,
+`components/tiny-editor/index.vue`). Tái hiện: mở Cài đặt, chữ ký đầu tiên tự chọn, editor hiện nội dung
+nhưng bộ đếm ghi `0.0 KB / 200 KB`, bấm "Xem trước" ra "chữ ký trống". Nguyên nhân: `selectSignature`
+gọi `setContent` trong `nextTick` khi TinyMCE chưa `init` → `getContent()` trả '' và emit `change('')`;
+sau đó `init` đặt `defValue` nhưng không emit. Sửa: trong `ed.on('init')` emit `change` sau khi
+`setContent(props.defValue)` (hoặc `setContent` chờ `isInitialized`). Lưu vẫn đúng vì
+`saveActiveSignature` đọc `getContent()`, nên đây là lỗi hiển thị.
+
+N1 (không chặn) — Tooltip "Insert signature" của nút bút đè lên mục "Quản lý chữ ký..." khi menu mở
+(ảnh compose-menu). Ẩn tooltip khi menu đang mở, hoặc dùng `title` như các nút ⋯ (xem commit 077fdc4).
+N2 (không chặn) — Màn 375px: toolbar editor chữ ký bị cắt sau nút căn phải, nút link và ảnh phải vuốt
+ngang mới thấy. Cho toolbar xuống dòng (`toolbar_mode: 'wrap'`) khi `compact`.

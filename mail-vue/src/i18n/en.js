@@ -451,7 +451,26 @@ const en = {
     cancelScheduleSuccessMsg: 'Scheduled send cancelled',
     scheduledFor: 'Scheduled to send at {time}',
     emptyScheduledTitle: 'No scheduled emails',
-    emptyScheduledDesc: 'Emails scheduled to be sent later will appear here'
+    emptyScheduledDesc: 'Emails scheduled to be sent later will appear here',
+    createSignature: 'Create signature',
+    renameSignature: 'Rename signature',
+    signatureNamePlaceholder: 'Signature name (e.g. Work, Personal)',
+    emptySignatureNameMsg: 'Signature name cannot be empty',
+    signatureNameTooLongMsg: 'Signature name must be 50 characters or fewer',
+    signatureLimitMsg: 'You can create at most 20 signatures',
+    signatureTooLargeMsg: 'Signature content exceeds the 200 KB limit',
+    deleteSignatureConfirm: 'Confirm deleting signature "{name}"?',
+    noSignaturesYet: 'No signatures yet',
+    selectOrCreateSignature: 'Select a signature or create a new one to start editing',
+    hidePreview: 'Hide preview',
+    signaturePreview: 'Preview',
+    emptySignaturePreview: 'Signature is empty',
+    signatureDefaults: 'Signature Defaults',
+    forNewEmails: 'For new emails',
+    forRepliesForwards: 'On reply / forward',
+    noSignature: 'No signature',
+    insertSignature: 'Insert signature',
+    manageSignatures: 'Manage signatures...'
 }
 
 export default en

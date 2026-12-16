@@ -12,6 +12,7 @@ import turnstileService from './turnstile-service';
 import roleService from './role-service';
 import { t } from '../i18n/i18n';
 import verifyRecordService from './verify-record-service';
+import signatureService from './signature-service';
 
 const accountService = {
 
@@ -235,6 +236,45 @@ const accountService = {
 			.where(and(eq(account.userId, userId), eq(account.accountId, accountId)))
 			.run();
 		return { accountId, signature };
+	},
+
+	async setSignatureDefaults(c, params, userId) {
+		const accountId = Number(params?.accountId);
+		const sigNewId = Number(params?.sigNewId ?? 0);
+		const sigReplyId = Number(params?.sigReplyId ?? 0);
+
+		if (!Number.isInteger(accountId) || accountId <= 0) {
+			throw new BizError(t('noUserAccount'));
+		}
+		if (!Number.isInteger(sigNewId) || sigNewId < 0 || !Number.isInteger(sigReplyId) || sigReplyId < 0) {
+			throw new BizError(t('signatureNotFound'));
+		}
+
+		const accountRow = await this.selectById(c, accountId);
+		if (!accountRow || accountRow.userId !== userId) {
+			throw new BizError(t('noUserAccount'));
+		}
+
+		if (sigNewId > 0) {
+			const sigNew = await signatureService.selectByIdForUser(c, sigNewId, userId);
+			if (!sigNew) {
+				throw new BizError(t('signatureNotFound'));
+			}
+		}
+
+		if (sigReplyId > 0) {
+			const sigReply = await signatureService.selectByIdForUser(c, sigReplyId, userId);
+			if (!sigReply) {
+				throw new BizError(t('signatureNotFound'));
+			}
+		}
+
+		await orm(c).update(account)
+			.set({ sigNewId, sigReplyId })
+			.where(and(eq(account.userId, userId), eq(account.accountId, accountId)))
+			.run();
+
+		return { accountId, sigNewId, sigReplyId };
 	},
 
 	async allAccount(c, params) {

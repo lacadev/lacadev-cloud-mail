@@ -82,6 +82,11 @@ const en = {
 	invalidDateRange: 'Invalid date range',
 	emptyAutoReplyBody: 'Auto-reply message cannot be empty',
 	invalidScheduleTime: 'Scheduled send time must be in the future',
+	emptySignatureName: 'Signature name cannot be empty',
+	signatureNameTooLong: 'Signature name cannot exceed 50 characters',
+	signatureContentTooLarge: 'Signature content cannot exceed 200 KB',
+	signatureLimit: 'Maximum 20 signatures allowed',
+	signatureNotFound: 'Signature not found',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send Email",
