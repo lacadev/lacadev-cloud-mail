@@ -330,12 +330,122 @@ mẫu**, **dán/sửa mã HTML** và **sửa bảng** ngay trong trình soạn c
 
 ---
 
-## Chưa làm, cần chủ dự án quyết
+## Phase 8 — Sửa lỗi Spam, nhãn và quy tắc lọc
 
-- Gói ngôn ngữ tiếng Việt cho TinyMCE: phải tải file `vi.js` từ bên ngoài.
-- Web Push (thông báo đẩy): cần khoá VAPID và mã hoá payload, khá nhiều code.
-- Quy tắc lọc riêng theo user (tự gắn nhãn, tự chuyển tiếp), nhãn và thư mục tuỳ ý, xuất thư ra file `.eml`/mbox.
-- Hạn mức dung lượng lưu trữ cho từng user.
+Chủ dự án chốt (2026-12-16): làm hết các phần còn lại. Thứ tự: Phase 8 → 9 → 10, mỗi phase dừng chờ review
+như các phase trước. Migration tiếp theo là `v3_7DB`, `v3_8DB`, `v3_9DB` (mỗi phase một bản).
+
+### 8.1 Sửa 2 lỗi Spam còn mở từ Phase 3 (`email-service.js`, `markSpam`)
+- Khi mở rộng theo hội thoại, **chỉ chuyển thư nhận** (`type` nhận) sang `spam`. Thư do chính user gửi giữ
+  nguyên thư mục, vẫn hiện trong khung đọc hội thoại.
+- `blockSender`: chỉ lấy người gửi từ thư nhận. Bỏ dự phòng `sourceRows = ownedRows` (2 chỗ, quanh dòng 1817
+  và 1855). Không có thư nhận nào thì không chặn ai, và **không bao giờ chặn địa chỉ thuộc chính user**
+  (so với bảng `account` của user đó).
+- "Không phải spam" vẫn đưa cả hội thoại về `inbox` như hiện tại.
+- Test: đánh spam hội thoại có thư gửi → thư gửi không đổi thư mục; spam + chặn trên thư gửi → không thêm
+  dòng `user_block` nào; chặn không bao giờ chứa địa chỉ của chính user.
+
+### 8.2 Nhãn (kiểu Gmail) — `v3_7DB`
+- Bảng `label` (`label_id`, `user_id`, `name` ≤ 40 ký tự, `color` là khoá trong bảng màu cố định 8 màu, `sort`, `create_time`); `UNIQUE(user_id, name)`. Tối đa 50 nhãn mỗi user.
+- Bảng nối `email_label` (`email_id`, `label_id`, `user_id`), `PRIMARY KEY(email_id, label_id)`, index theo
+  `(user_id, label_id)`. Một thư có nhiều nhãn. Thư mục cố định (inbox/sent/spam/trash) giữ nguyên, nhãn là lớp
+  thêm.
+- API (`label-api.js` + `label-service.js` mới): danh sách kèm số thư chưa đọc, tạo, đổi tên/màu, xoá (xoá nhãn
+  thì xoá dòng nối của chính nhãn đó, thư không bị xoá), gắn/bỏ nhãn cho nhiều thư (theo hội thoại thì áp cho
+  cả hội thoại). **Mọi API kiểm `user_id`**: không gắn được nhãn của người khác, không gắn vào thư của người khác.
+- Danh sách thư lọc theo nhãn (`labelId` trong query hiện có), kết hợp được với tìm kiếm và Thùng rác/Spam.
+  Xoá vĩnh viễn thư (cron dọn Thùng rác) thì xoá luôn dòng `email_label` của thư đó.
+- Bảng màu nhãn: thêm đúng 8 cặp token `--laca-label-<tên>` / `--laca-label-<tên>-bg` (xám, đỏ, cam, vàng,
+  xanh lá, xanh ngọc, xanh dương, tím) vào `style.css`, có bản dark mode, chữ trên nền đạt tương phản 4.5:1.
+  DB chỉ lưu tên khoá (`gray`, `red`...), không lưu mã màu.
+- Giao diện:
+  - Menu trái: mục "Nhãn" dưới các thư mục, mỗi nhãn một dòng (chấm màu + tên + số chưa đọc), nút `+` tạo nhãn,
+    menu `⋯` của từng nhãn: đổi tên, đổi màu, xoá (hỏi xác nhận). Nhiều nhãn thì cuộn trong khu vực đó.
+  - Dòng thư hiện tối đa 3 chip nhãn (màu nhạt, chữ nhỏ), quá thì `+n`. Khung đọc thư hiện đủ nhãn, bấm `×` để bỏ.
+  - Thanh thao tác khi chọn nhiều thư và khung đọc thư: nút "Gắn nhãn" mở danh sách có ô tick + ô tìm + "Tạo
+    nhãn mới".
+  - Không dùng `el-tooltip` bọc trong trigger `el-dropdown` (lỗi menu không mở ở Phase 2); dùng `title`.
+
+### 8.3 Quy tắc lọc cho từng user — `v3_7DB`
+- Bảng `filter_rule` (`rule_id`, `user_id`, `name`, `enabled`, `sort`, `match_json`, `action_json`,
+  `create_time`). Tối đa 30 quy tắc mỗi user.
+- Điều kiện (`match_json`, tất cả điều kiện điền vào phải khớp — AND): người gửi chứa, người nhận chứa (to/cc),
+  tiêu đề chứa, nội dung chứa, có đính kèm; áp cho địa chỉ nào của user (một hoặc tất cả). So sánh không phân
+  biệt hoa thường, mỗi chuỗi ≤ 200 ký tự, **không dùng regex do user nhập** (tránh treo worker).
+- Hành động (`action_json`): gắn nhãn (nhiều), đánh dấu đã đọc, gắn sao, chuyển vào Spam, chuyển vào Thùng rác,
+  chuyển tiếp tới một địa chỉ, dừng xét các quy tắc sau.
+- Chạy ở `mail-worker/src/email/email.js` **sau** khi lưu thư và sau bước chặn người gửi, theo `sort`. Lỗi của một
+  quy tắc chỉ ghi log, không làm mất thư.
+- Chuyển tiếp theo quy tắc: gửi qua đường gửi thư hiện có (như nút Chuyển tiếp), **kiểm quyền gửi của role và
+  tính vào hạn mức gửi**; hết hạn mức thì bỏ qua và ghi log. Không chuyển tiếp thư đã bị đánh là Spam, không
+  chuyển tiếp thư tự động (`Auto-Submitted`, `List-Id`, `Precedence: bulk`) để tránh vòng lặp. Ghi rõ trong
+  `docs/deploy.md`: với Cloudflare Send Email, địa chỉ đích phải được xác minh trong Cloudflare.
+- Giao diện: Cài đặt → khối "Quy tắc lọc": danh sách quy tắc (bật/tắt, kéo hoặc nút lên/xuống để đổi thứ tự,
+  sửa, xoá), hộp thoại tạo/sửa chia 2 phần "Khi thư khớp" / "Thì làm", có nút "Thử với thư gần đây" hiện số thư
+  trong 50 thư mới nhất khớp quy tắc (chỉ đếm, không áp). Khung đọc thư có mục "Lọc thư giống thế này" trong menu
+  `⋯`, mở hộp thoại điền sẵn người gửi.
+- Test: khớp/không khớp từng điều kiện; thứ tự và "dừng"; quyền sở hữu nhãn trong `action_json` (nhãn của user
+  khác bị từ chối khi lưu); chuyển tiếp bị chặn khi role cấm gửi hoặc hết hạn mức; thư auto-submitted không bị
+  chuyển tiếp.
+
+## Phase 9 — Xuất thư và hạn mức dung lượng
+
+### 9.1 Xuất thư `.eml` / mbox
+- DB không lưu bản thư gốc, nên dựng lại MIME từ dữ liệu đang có (không cài package): `From`, `To`, `Cc`
+  (không bao giờ ghi `Bcc` cho thư nhận), `Subject` (mã hoá RFC 2047 khi có ký tự ngoài ASCII), `Date`,
+  `Message-ID`, `In-Reply-To`; `multipart/mixed` gồm `multipart/alternative` (text + html) và đính kèm (đọc từ
+  R2/KV, base64 xuống dòng 76 ký tự); ảnh nhúng là `multipart/related` với `Content-ID`.
+- API: `GET /email/export/eml?emailId=` (một thư) và `GET /email/export/mbox?folder=&labelId=` (một thư mục
+  hoặc nhãn, tối đa 500 thư mỗi file, có tham số trang). Trả về dạng tải xuống, kiểm quyền sở hữu.
+- mbox dùng định dạng mboxrd (dòng `From ` mở đầu, escape `>From `).
+- Giao diện: khung đọc thư `⋯` → "Tải xuống (.eml)"; Cài đặt → khối "Dữ liệu" → "Xuất thư" chọn thư mục/nhãn,
+  báo số file sẽ tải.
+- Test: thư có tiếng Việt, có đính kèm, có ảnh nhúng dựng ra MIME mà `postal-mime` (đã có) đọc lại đúng tiêu đề,
+  nội dung, số đính kèm; user khác không tải được.
+
+### 9.2 Hạn mức dung lượng lưu trữ — `v3_8DB`
+- Cột `role.storage_limit` (MB, `0` = không giới hạn, mặc định `0` để không đổi hành vi bản đang chạy) và
+  `user.storage_used` (byte).
+- Dung lượng = độ dài `content` + `text` của thư + `size` đính kèm của user, kể cả Thùng rác và Spam. Cập nhật
+  `storage_used` khi nhận, gửi, xoá vĩnh viễn; cron hằng ngày (`0 16 * * *`) tính lại để sửa lệch.
+- Vượt hạn mức: từ chối thư đến (`message.setReject` với câu i18n tiếng Anh), chặn gửi và báo lỗi i18n; vẫn đọc,
+  xoá, xuất thư được. Từ 90% thì cảnh báo trên giao diện.
+- Giao diện: thanh dung lượng ở cuối menu trái (dùng / tổng, đổi màu cảnh báo ở 90%); Role → ô "Dung lượng (MB)";
+  Người dùng → cột dung lượng đã dùng.
+- Test: vượt hạn mức thì thư đến bị từ chối và gửi bị chặn; xoá vĩnh viễn giảm `storage_used`; `0` là không giới hạn.
+
+## Phase 10 — Thông báo đẩy và trình soạn thư tiếng Việt
+
+### 10.1 Thông báo đẩy khi có thư mới (Web Push) — `v3_9DB`
+- Không cài package. Backend tự làm bằng `crypto.subtle`: JWT VAPID (ES256) và mã hoá payload `aes128gcm`
+  theo RFC 8291 (ECDH P-256 + HKDF). Viết riêng `mail-worker/src/utils/web-push.js`, có test với vector mẫu
+  trong RFC 8291.
+- Khoá VAPID là secret: `vapid_public_key`, `vapid_private_key`, `vapid_subject` (mailto). Chưa đặt thì tính năng
+  tự ẩn. Ghi cách tạo khoá vào `docs/deploy.md` (lệnh `openssl` hoặc một đoạn Node dùng WebCrypto). Không đưa
+  khoá vào code.
+- Bảng `push_subscription` (`id`, `user_id`, `endpoint` UNIQUE, `p256dh`, `auth`, `ua`, `create_time`). API đăng
+  ký/huỷ, kiểm `user_id`. Gửi thông báo trong `email.js` qua `ctx.waitUntil`, chỉ cho thư vào `inbox` (không cho
+  Spam/Thùng rác, không cho thư bị quy tắc lọc đánh dấu đã đọc). Endpoint trả 404/410 thì xoá subscription đó.
+- Payload chỉ có tên người gửi, tiêu đề (cắt 120 ký tự) và `emailId`; tuỳ chọn "Ẩn nội dung trong thông báo"
+  thì chỉ ghi "Thư mới".
+- Service worker: thêm `mail-vue/public/push-sw.js` (xử lý `push` và `notificationclick` mở đúng thư) và nạp qua
+  `workbox.importScripts` trong `vite.config.js`. Giữ nguyên cấu hình workbox hiện có (không cache thêm gì).
+- Giao diện: Cài đặt → "Thông báo": công tắc bật thông báo trên thiết bị này (xin quyền khi bật, báo rõ khi trình
+  duyệt chặn), tuỳ chọn ẩn nội dung, nút "Gửi thử".
+- Test: mã hoá khớp vector RFC 8291; JWT VAPID đúng header/claim; endpoint 410 bị xoá; user khác không huỷ được
+  subscription của người khác.
+
+### 10.2 Trình soạn thư tiếng Việt (TinyMCE)
+- Không tải file từ ngoài: tạo `mail-vue/public/tinymce/langs/vi.js` bằng cách dịch các key của file
+  `zh_CN.js` đang có (key là câu tiếng Anh), giữ đúng định dạng `tinymce.addI18n('vi', {...})`.
+- `tiny-editor/index.vue`: map ngôn ngữ `vi` → `vi` (hiện chọn tiếng Việt thì rơi về tiếng Anh). Không đụng bộ lọc
+  `PreInit` của 7.1.
+- Nghiệm thu: chọn tiếng Việt thì menu, tooltip, hộp thoại link/bảng/HTML của trình soạn hiện tiếng Việt.
+
+### Nghiệm thu chung cho Phase 8–10
+- Key i18n đủ en/vi/zh ở frontend và worker, không dùng `@ { } | $` trong câu.
+- `npx vitest run` pass toàn bộ (cả test cũ), `pnpm run build` thành công.
+- Claude chụp ảnh khi review: 1280px và 375px, en và vi, sáng và tối; không cuộn ngang, 0 lỗi console.
 
 ---
 
