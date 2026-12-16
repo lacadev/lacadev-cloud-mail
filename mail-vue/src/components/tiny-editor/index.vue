@@ -139,6 +139,10 @@ function initEditor() {
     license_key: 'gpl',
     noneditable_class: 'mceNonEditable',
     paste_data_images: true,
+    // Keep inline styles on paste: signatures copied from Gmail are table layouts
+    // whose borders, padding and alignment live in style attributes
+    paste_webkit_styles: 'all',
+    paste_remove_styles_if_webkit: false,
     setup: (ed) => {
       editor.value = ed;
       ed.on('init', () => {
