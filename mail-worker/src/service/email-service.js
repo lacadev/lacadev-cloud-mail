@@ -31,6 +31,7 @@ import ftsUtils from '../utils/fts-utils';
 import autoReplyService from './auto-reply-service';
 import labelService from './label-service';
 import filterRuleService from './filter-rule-service';
+import storageService, { calcEmailBytes } from './storage-service';
 import { v4 as uuidv4 } from 'uuid';
 
 function toUtcSqlTimestamp(ms = Date.now()) {
@@ -770,6 +771,16 @@ const emailService = {
 
 		}
 
+		// 检查发件人存储配额（超限时阻止发送）
+		const pendingSendBytes = calcEmailBytes(
+			{ content: html, text },
+			[
+				...(imageDataList || []).map(img => ({ size: img.content?.byteLength ?? img.content?.length ?? 0 })),
+				...(attachments || []).map(a => ({ size: a.size ?? (a.content ? Math.ceil(String(a.content).length * 0.75) : 0) }))
+			]
+		);
+		await storageService.assertWithinQuota(c, userId, { userRow, roleRow, incomingBytes: pendingSendBytes });
+
 		const accountRow = await accountService.selectById(c, accountId);
 
 		if (!accountRow) {
@@ -962,14 +973,18 @@ const emailService = {
 		const attList = await attService.selectByEmailIds(c, [emailResult.emailId]);
 		emailResult.attList = attList;
 
+		// 更新发件人已用存储空间
+		const allSenderAttsForQuota = await orm(c).select().from(att).where(eq(att.emailId, emailResult.emailId)).all();
+		const senderSavedBytes = calcEmailBytes({ content: emailResult.content, text: emailResult.text }, allSenderAttsForQuota);
+		await storageService.adjustUserStorage(c, userId, senderSavedBytes);
+
 		if (isScheduled) {
 			return [ emailResult ];
 		}
 
 		//如果全是站内接收方，直接写入数据库（同时复制 EMBED 行以保护内嵌Logo引用计数）
 		if (allInternal) {
-			const allSenderAtts = await orm(c).select().from(att).where(eq(att.emailId, emailResult.emailId)).all();
-			await this.HandleOnSiteEmail(c, allRecipients, emailResult, allSenderAtts, { isAutoReply, isFilterForward });
+			await this.HandleOnSiteEmail(c, allRecipients, emailResult, allSenderAttsForQuota, { isAutoReply, isFilterForward });
 		}
 
 		const dateStr = dayjs().format('YYYY-MM-DD');
@@ -1243,6 +1258,15 @@ const emailService = {
 
 				}
 
+				if (emailValues.status === emailConst.status.RECEIVE) {
+					const recvBytes = calcEmailBytes({ content: emailValues.content, text: emailValues.text }, attList);
+					const overRecipientQuota = await storageService.isOverQuota(c, accountRow.userId, { roleRow, incomingBytes: recvBytes });
+					if (overRecipientQuota) {
+						emailValues.status = emailConst.status.BOUNCED;
+						emailValues.message = t('storageQuotaExceeded');
+					}
+				}
+
 				if (emailValues.status === emailConst.status.RECEIVE && emailValues.folder !== emailConst.folder.SPAM) {
 					const isUserBlocked = await userBlockService.isBlocked(c, accountRow.userId, sendEmailData.sendEmail);
 					if (isUserBlocked) {
@@ -1298,6 +1322,11 @@ const emailService = {
 				attValues.userId = emailRow.userId;
 				attValues.attId = null;
 				await orm(c).insert(att).values(attValues).run();
+			}
+
+			if (emailRow.userId > 0) {
+				const recvSavedBytes = calcEmailBytes({ content: emailRow.content, text: emailRow.text }, attList);
+				await storageService.adjustUserStorage(c, emailRow.userId, recvSavedBytes);
 			}
 
 			// Run user filter rules & auto-reply for normal internal incoming emails
@@ -1443,10 +1472,12 @@ const emailService = {
 	async physicsDelete(c, params) {
 		let { emailIds } = params;
 		emailIds = emailIds.split(',').map(Number);
+		const bytesByUser = await storageService.measureEmailIdsBytesByUser(c, emailIds);
 		await attService.removeByEmailIds(c, emailIds);
 		await starService.removeByEmailIds(c, emailIds);
 		await labelService.removeByEmailIds(c, emailIds);
 		await orm(c).delete(email).where(inArray(email.emailId, emailIds)).run();
+		await storageService.decrementMeasuredBytes(c, bytesByUser);
 	},
 
 	async physicsDeleteUserIds(c, userIds) {
@@ -1896,12 +1927,14 @@ const emailService = {
 			return { deleted: 0 };
 		}
 
+		const bytesByUser = await storageService.measureEmailIdsBytesByUser(c, ownedIds);
 		await attService.removeByEmailIds(c, ownedIds);
 		await starService.removeByEmailIds(c, ownedIds);
 		await labelService.removeByEmailIds(c, ownedIds);
 		await orm(c).delete(email)
 			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
 			.run();
+		await storageService.decrementMeasuredBytes(c, bytesByUser);
 
 		return { deleted: ownedIds.length };
 	},
@@ -1921,10 +1954,12 @@ const emailService = {
 				break;
 			}
 
+			const bytesByUser = await storageService.measureEmailIdsBytesByUser(c, batchIds);
 			await attService.removeByEmailIds(c, batchIds);
 			await starService.removeByEmailIds(c, batchIds);
 			await labelService.removeByEmailIds(c, batchIds);
 			await orm(c).delete(email).where(inArray(email.emailId, batchIds)).run();
+			await storageService.decrementMeasuredBytes(c, bytesByUser);
 			totalDeleted += batchIds.length;
 		}
 

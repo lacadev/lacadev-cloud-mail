@@ -558,6 +558,20 @@ const zh = {
     emptyFilterRuleConditionMsg: '请至少填写一个匹配条件',
     emptyFilterRuleActionMsg: '请至少选择一个执行操作',
     moveUp: '上移',
-    moveDown: '下移'
+    moveDown: '下移',
+    downloadEml: '下载 (.eml)',
+    dataSection: '数据',
+    exportEmailsBtn: '导出邮件 (.mbox)',
+    exportSummary: '共 {count} 封邮件 — 将下载至少 {files} 个文件',
+    exportNoEmails: '当前所选范围没有可导出的邮件',
+    exportSuccessMsg: '导出完成',
+    exportFailedMsg: '导出失败',
+    loading: '加载中...',
+    storageUsage: '存储空间',
+    storageNearFullWarn: '存储空间即将用满（超过 90%）',
+    storageFullWarn: '已超出存储配额',
+    storageLimitMb: '存储空间 (MB)',
+    storageLimitHint: '0 = 不限',
+    tabStorage: '已用空间'
 }
 export default zh

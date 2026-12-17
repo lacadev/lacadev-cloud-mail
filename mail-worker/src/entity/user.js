@@ -23,6 +23,7 @@ const user = sqliteTable('user', {
 	autoReplySubject: text('auto_reply_subject').default('').notNull(),
 	autoReplyBody: text('auto_reply_body').default('').notNull(),
 	autoReplyStart: text('auto_reply_start').default(''),
-	autoReplyEnd: text('auto_reply_end').default('')
+	autoReplyEnd: text('auto_reply_end').default(''),
+	storageUsed: integer('storage_used').default(0).notNull()
 });
 export default user

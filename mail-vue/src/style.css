@@ -400,7 +400,7 @@ html:root {
     --scrollbar-track-color: #52525b;
     --base-border-color: #52525b;
     --secondary-text-color: #a1a1aa;
-    --message-block-color: rgba(30, 30, 30, 0.2);
+    --message-block-color: rgba(0, 0, 0, 0);
 }
 
 /* Dark: màu nhấn là xám sáng nên chữ / dấu tick trên nền nhấn phải tối */

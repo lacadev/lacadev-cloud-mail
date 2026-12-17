@@ -379,6 +379,51 @@
           </div>
         </div>
 
+        <!-- Card 7: Data & Export -->
+        <div class="settings-card">
+          <div class="card-title">{{ $t('dataSection') }}</div>
+          <div class="card-content">
+            <div class="export-row">
+              <div class="export-controls">
+                <el-select
+                    v-model="exportScope"
+                    size="small"
+                    class="export-scope-select"
+                    @change="refreshExportCount"
+                >
+                  <el-option :label="$t('inbox')" value="folder:inbox" />
+                  <el-option :label="$t('sent')" value="folder:sent" />
+                  <el-option :label="$t('starred')" value="folder:starred" />
+                  <el-option :label="$t('spam')" value="folder:spam" />
+                  <el-option :label="$t('trash')" value="folder:trash" />
+                  <el-option :label="$t('allMail')" value="folder:all" />
+                  <el-option
+                      v-for="lbl in labelStore.labels"
+                      :key="'lbl-' + lbl.labelId"
+                      :label="`${$t('labels')}: ${lbl.name}`"
+                      :value="'label:' + lbl.labelId"
+                  />
+                </el-select>
+                <el-button
+                    size="small"
+                    type="primary"
+                    :loading="exportLoading"
+                    :disabled="exportInfo.total === 0"
+                    @click="handleExportMbox"
+                >
+                  <Icon icon="mdi:download-outline" width="16" height="16" style="margin-right: 4px" />
+                  <span>{{ $t('exportEmailsBtn') }}</span>
+                </el-button>
+              </div>
+              <div class="export-meta">
+                <span v-if="exportCountLoading">{{ $t('loading') }}</span>
+                <span v-else-if="exportInfo.total === 0">{{ $t('exportNoEmails') }}</span>
+                <span v-else>{{ $t('exportSummary', { count: exportInfo.total, files: exportInfo.totalPages }) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Card 3: Danger Zone -->
         <div class="settings-card danger-card" v-perm="'my:delete'">
           <div class="card-title danger-title">{{ $t('dangerZone') }}</div>
@@ -433,6 +478,7 @@ import SignatureTemplateDialog from "@/components/signature-template-dialog/inde
 import FilterRuleDialog from "@/components/filter-rule-dialog/index.vue";
 import {parseTemplateJson, serializeTemplateData} from "@/utils/signature-template.js";
 import {filterRuleList, filterRuleAdd, filterRuleSet, filterRuleReorder, filterRuleDelete} from "@/request/filter-rule.js";
+import {exportCount, downloadMbox} from "@/request/export.js";
 import {useLabelStore} from "@/store/label.js";
 import {resetPassword, userDelete, updatePreferences, blockList, blockAdd, blockDelete, getAutoReply, setAutoReply} from "@/request/my.js";
 import {signatureList, signatureAdd, signatureSet, signatureDelete} from "@/request/signature.js";
@@ -481,6 +527,10 @@ const sigTemplateDialogRef = ref(null)
 const filterRuleDialogRef = ref(null)
 const filterRules = ref([])
 const MAX_FILTER_RULES = 30
+const exportScope = ref('folder:inbox')
+const exportLoading = ref(false)
+const exportCountLoading = ref(false)
+const exportInfo = reactive({ total: 0, totalPages: 0, pageSize: 500 })
 const autoReplyLoading = ref(false)
 const autoReplyForm = reactive({
   enabled: 0,
@@ -1002,6 +1052,57 @@ function summarizeFilterRule(rule) {
   return [conds.join(', '), acts.join(', ')].filter(Boolean).join(' → ')
 }
 
+function parseExportScope(scopeStr) {
+  const s = String(scopeStr || 'folder:inbox')
+  if (s.startsWith('label:')) {
+    return { folder: '', labelId: Number(s.slice(6)) || 0 }
+  }
+  return { folder: s.replace(/^folder:/, '') || 'inbox', labelId: 0 }
+}
+
+async function refreshExportCount() {
+  exportCountLoading.value = true
+  try {
+    const res = await exportCount(parseExportScope(exportScope.value))
+    exportInfo.total = Number(res?.total || 0)
+    exportInfo.totalPages = Number(res?.minFiles ?? res?.totalPages ?? 0)
+    exportInfo.pageSize = Number(res?.pageSize || 500)
+  } catch (e) {
+    exportInfo.total = 0
+    exportInfo.totalPages = 0
+  } finally {
+    exportCountLoading.value = false
+  }
+}
+
+async function handleExportMbox() {
+  if (exportInfo.total === 0) return
+  const params = parseExportScope(exportScope.value)
+  exportLoading.value = true
+  try {
+    let afterId = 0
+    let part = 1
+    while (part <= 500) {
+      const { nextAfterId } = await downloadMbox({
+        ...params,
+        afterId,
+        part,
+        size: exportInfo.pageSize
+      })
+      if (!nextAfterId) break
+      const parsedNext = Number(nextAfterId)
+      if (!Number.isFinite(parsedNext) || parsedNext <= afterId) break
+      afterId = parsedNext
+      part += 1
+    }
+    ElMessage({ message: t('exportSuccessMsg'), type: 'success', plain: true })
+  } catch (e) {
+    ElMessage({ message: e?.message || t('exportFailedMsg'), type: 'error', plain: true })
+  } finally {
+    exportLoading.value = false
+  }
+}
+
 onMounted(() => {
   threadMode.value = userStore.user.threadMode ?? 1
   loadBlockList()
@@ -1009,6 +1110,7 @@ onMounted(() => {
   loadAutoReply()
   loadFilterRules()
   if (!labelStore.loaded) labelStore.refreshLabels()
+  refreshExportCount()
   consumeFilterPrefill()
 })
 
@@ -1018,6 +1120,7 @@ onActivated(() => {
   loadSignaturesAndAccounts()
   loadAutoReply()
   loadFilterRules()
+  refreshExportCount()
   consumeFilterPrefill()
 })
 
@@ -1737,6 +1840,29 @@ function submitPwd() {
     opacity: 0.35;
     cursor: not-allowed;
   }
+}
+
+.export-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.export-scope-select {
+  width: 220px;
+  max-width: 100%;
+}
+
+.export-meta {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 :deep(.pwd-dialog) {

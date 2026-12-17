@@ -103,6 +103,7 @@ const zh = {
 	emptyFilterRuleCondition: '请至少填写一个匹配条件',
 	emptyFilterRuleAction: '请至少选择一个执行动作',
 	filterRuleNotFound: '过滤规则不存在',
+	storageQuotaExceeded: '邮箱存储空间已满',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",

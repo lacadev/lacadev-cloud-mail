@@ -558,7 +558,21 @@ const en = {
     emptyFilterRuleConditionMsg: 'Please enter at least one match condition',
     emptyFilterRuleActionMsg: 'Please select at least one action',
     moveUp: 'Move up',
-    moveDown: 'Move down'
+    moveDown: 'Move down',
+    downloadEml: 'Download (.eml)',
+    dataSection: 'Data',
+    exportEmailsBtn: 'Export emails (.mbox)',
+    exportSummary: '{count} emails — at least {files} file(s) will be downloaded',
+    exportNoEmails: 'No emails to export in this selection',
+    exportSuccessMsg: 'Export complete',
+    exportFailedMsg: 'Export failed',
+    loading: 'Loading...',
+    storageUsage: 'Storage',
+    storageNearFullWarn: 'Storage is almost full (over 90%)',
+    storageFullWarn: 'Storage quota exceeded',
+    storageLimitMb: 'Storage (MB)',
+    storageLimitHint: '0 = unlimited',
+    tabStorage: 'Storage'
 }
 
 export default en

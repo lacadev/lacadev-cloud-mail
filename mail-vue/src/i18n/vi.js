@@ -558,7 +558,21 @@ const vi = {
     emptyFilterRuleConditionMsg: 'Vui lòng nhập ít nhất một điều kiện khớp',
     emptyFilterRuleActionMsg: 'Vui lòng chọn ít nhất một hành động',
     moveUp: 'Đưa lên',
-    moveDown: 'Đưa xuống'
+    moveDown: 'Đưa xuống',
+    downloadEml: 'Tải xuống (.eml)',
+    dataSection: 'Dữ liệu',
+    exportEmailsBtn: 'Xuất thư (.mbox)',
+    exportSummary: '{count} thư — sẽ tải xuống ít nhất {files} tệp',
+    exportNoEmails: 'Không có thư nào để xuất trong mục này',
+    exportSuccessMsg: 'Đã xuất thư thành công',
+    exportFailedMsg: 'Xuất thư thất bại',
+    loading: 'Đang tải...',
+    storageUsage: 'Dung lượng',
+    storageNearFullWarn: 'Dung lượng sắp đầy (trên 90%)',
+    storageFullWarn: 'Đã vượt hạn mức dung lượng',
+    storageLimitMb: 'Dung lượng (MB)',
+    storageLimitHint: '0 = không giới hạn',
+    tabStorage: 'Dung lượng'
 }
 
 export default vi

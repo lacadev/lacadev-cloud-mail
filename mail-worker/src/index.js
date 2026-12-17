@@ -8,6 +8,7 @@ import kvObjService from './service/kv-obj-service';
 import oauthService from "./service/oauth-service";
 import analysisService from './service/analysis-service';
 import rateLimit from './utils/rate-limit';
+import storageService from './service/storage-service';
 export default {
 	 async fetch(req, env, ctx) {
 
@@ -43,6 +44,7 @@ export default {
 		await emailService.completeReceiveAll({ env })
 		await emailService.purgeExpiredTrash({ env })
 		await emailService.processScheduledEmails({ env })
+		await storageService.recalculateAllUsersStorage({ env })
 		const deleteOrphans = env.orphan_cleanup_delete === 'true' || env.orphan_cleanup_delete === true
 		await attService.cleanOrphanAttachments({ env }, { dryRun: !deleteOrphans, persistCursor: true })
 		await oauthService.clearNoBindOathUser({ env })

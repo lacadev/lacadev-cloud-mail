@@ -642,6 +642,111 @@ Việc chủ dự án phải tự làm:
 2. Nếu dùng hành động chuyển tiếp trong Quy tắc lọc với Cloudflare Email Sending, đảm bảo địa chỉ đích đã được xác minh trong Cloudflare Email Routing (xem `docs/deploy.md` mục 6).
 
 
+## PHASE 9 READY FOR REVIEW
+Thời gian: 2026-12-16 15:41
+Đã làm: 9.1, 9.2 và 3 mục N1, N2, N3 của `PHASE 8 APPROVED`.
+Chưa làm / lệch plan (lý do): Không có.
+File đã sửa:
+- mail-worker/src/const/constant.js
+- mail-worker/src/entity/role.js
+- mail-worker/src/entity/user.js
+- mail-worker/src/init/init.js
+- mail-worker/src/hono/webs.js
+- mail-worker/src/index.js
+- mail-worker/src/email/email.js
+- mail-worker/src/service/email-service.js
+- mail-worker/src/service/filter-rule-service.js
+- mail-worker/src/service/role-service.js
+- mail-worker/src/service/user-service.js
+- mail-worker/src/i18n/en.js
+- mail-worker/src/i18n/vi.js
+- mail-worker/src/i18n/zh.js
+- mail-vue/src/style.css
+- mail-vue/src/components/email-scroll/index.vue
+- mail-vue/src/components/shadow-html/index.vue
+- mail-vue/src/layout/aside/index.vue
+- mail-vue/src/views/content/index.vue
+- mail-vue/src/views/setting/index.vue
+- mail-vue/src/views/role/index.vue
+- mail-vue/src/views/user/index.vue
+- mail-vue/src/i18n/en.js
+- mail-vue/src/i18n/vi.js
+- mail-vue/src/i18n/zh.js
+File mới:
+- mail-worker/src/utils/mime-builder.js
+- mail-worker/src/service/export-service.js
+- mail-worker/src/api/export-api.js
+- mail-worker/src/service/storage-service.js
+- mail-worker/test/phase9-export-quota.spec.js
+- mail-vue/src/request/export.js
+Migration mới: `v3_8DB` trong `mail-worker/src/init/init.js` (idempotent):
+- `ALTER TABLE role ADD COLUMN storage_limit INTEGER NOT NULL DEFAULT 0;` (MB, `0` = không giới hạn).
+- `ALTER TABLE user ADD COLUMN storage_used INTEGER NOT NULL DEFAULT 0;` (byte).
+Key i18n mới:
+- Backend (`mail-worker/src/i18n/{en,vi,zh}.js`): `storageQuotaExceeded`.
+- Frontend (`mail-vue/src/i18n/{en,vi,zh}.js`): `downloadEml`, `dataSection`, `exportEmailsBtn`, `exportSummary`, `exportNoEmails`, `exportSuccessMsg`, `exportFailedMsg`, `loading`, `storageUsage`, `storageNearFullWarn`, `storageFullWarn`, `storageLimitMb`, `storageLimitHint`, `tabStorage` (0 ký tự `@` chưa escape).
+Chi tiết thực hiện:
+- **Phase 8 Follow-up (N1, N2, N3):**
+  - **N1 (`email-scroll/index.vue`):** Ở màn hình hẹp `<= 640px` (gồm 375px), dòng thư chỉ hiện 1 chip nhãn (`max-width: 72px`) + `+n` để giữ rộng khoảng hiển thị cho tiêu đề.
+  - **N2 (`filter-rule-service.js`):** Escape `& < > "` bằng `escapeHtmlText` trước khi bọc `<pre>` khi chuyển tiếp thư chỉ có `text/plain`.
+  - **N3 (`shadow-html/index.vue`, `style.css`):** Bỏ lớp phủ xám mờ `--message-block-color` trong dark mode; với thư HTML đơn giản không tự đặt màu chữ/nền/bảng thì render trong suốt kèm chữ sáng `#e4e4e7` (không còn dải xám nhạt cắt ngang), còn thư HTML giàu định dạng (newsletter, bảng, chữ ký có màu inline) vẫn nằm gọn trên thẻ trắng có padding dễ đọc.
+- **9.1 Xuất thư `.eml` / mbox:**
+  - Bộ dựng MIME thuần JS (`mail-worker/src/utils/mime-builder.js`, không cài thêm package): dựng đủ `From`, `To`, `Cc` (tuyệt đối không ghi `Bcc` cho thư nhận), `Subject` mã hoá RFC 2047 UTF-8 Base64, `Date` RFC 5322, `Message-ID`, `In-Reply-To`, `References`; `multipart/mixed` → `multipart/related` (ảnh nhúng `cid:`) → `multipart/alternative` (text + html), đính kèm đọc từ R2/KV/S3 mã hoá base64 xuống dòng 76 ký tự; định dạng `mboxrd` (dòng `From ` + escape `>From `).
+  - API (`export-api.js` + `export-service.js`): `GET /email/export/eml?emailId=`, `GET /email/export/count?folder=&labelId=`, `GET /email/export/mbox?folder=&labelId=&page=&size=` (tối đa 500 thư/tệp, kiểm quyền sở hữu chặt theo `userId`).
+  - Giao diện: menu `⋯` trong khung đọc thư thêm **Tải xuống (.eml)**; Cài đặt thêm khối **Dữ liệu** chọn thư mục hoặc nhãn, báo trước số thư & số tệp `.mbox` sẽ tải.
+- **9.2 Hạn mức dung lượng lưu trữ (`v3_8DB`):**
+  - `storage-service.js`: tính dung lượng = độ dài UTF-8 của `content` + `text` + `attachments.size` (kể cả Thùng rác & Spam); cập nhật `user.storage_used` khi nhận thư ngoài (`email.js`), nhận nội bộ (`HandleOnSiteEmail`), gửi thư (`send`), và giảm khi xoá vĩnh viễn (`permanentDelete`, `purgeExpiredTrash`, `physicsDelete`); cron hằng ngày (`0 16 * * *`) gọi `recalculateAllUsersStorage` sửa lệch.
+  - Thực thi hạn mức: vượt hạn mức từ chối thư đến (`message.setReject(t('storageQuotaExceeded'))` tiếng Anh) và chặn gửi (HTTP 403 i18n); vẫn đọc, xoá, xuất thư bình thường; `storage_limit = 0` là không giới hạn.
+  - Giao diện: thanh dung lượng ở cuối menu trái (`aside/index.vue`) đổi màu cảnh báo từ 90% và đỏ khi đạt 100%; trang Role (`views/role/index.vue`) thêm ô **Dung lượng (MB)** + cột hiển thị; trang Người dùng (`views/user/index.vue`) thêm cột **Dung lượng**.
+Kiểm tra:
+- `esbuild` kiểm tra cú pháp 18 file backend mới/sửa: `PHASE9_BACKEND_ESBUILD_OK`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 8 passed (8) | Tests 64 passed (64)` (`index.spec.js`: 6, `phase1-security.spec.js`: 21, `phase3-mailbox.spec.js`: 11, `phase4-compose.spec.js`: 7, `phase6-signature.spec.js`: 7, `phase7-signature-upgrade.spec.js`: 3, `phase8-labels-filters.spec.js`: 6, `phase9-export-quota.spec.js`: 3)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.39s`
+- Kiểm tra tĩnh: 0 ký tự `@` chưa escape trong `mail-vue/src/i18n/{en,vi,zh}.js`; 0 `v-perm` trên `<el-tooltip>`.
+Cần duyệt: không có (không cài thêm package, không xoá file).
+Việc chủ dự án phải tự làm:
+1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_8DB` (thêm `role.storage_limit` và `user.storage_used`).
 
 
 
+
+
+
+## PHASE 9 READY FOR REVIEW (round 2)
+
+Đã sửa toàn bộ các mục yêu cầu trong `docs/plan/REVIEW.md` mục **PHASE 9 CHANGES REQUESTED** (R1, R2 và N1):
+
+File đã sửa ở round 2:
+- `mail-worker/src/init/init.js`
+- `mail-worker/src/service/export-service.js`
+- `mail-worker/src/api/export-api.js`
+- `mail-worker/test/phase9-export-quota.spec.js`
+- `mail-vue/src/request/export.js`
+- `mail-vue/src/views/setting/index.vue`
+- `mail-vue/src/views/user/index.vue`
+- `mail-vue/src/i18n/en.js`
+- `mail-vue/src/i18n/vi.js`
+- `mail-vue/src/i18n/zh.js`
+
+Chi tiết sửa:
+- **R1 (`mail-worker/src/init/init.js`):** Import `storageService` và gọi `await storageService.recalculateAllUsersStorage(c)` ở cuối `v3_8DB(c)` (idempotent). Ngay sau `POST /api/init`, `user.storage_used` được tính sẵn từ toàn bộ thư và đính kèm hiện có mà không phải chờ cron hằng ngày.
+- **R2 (`export-service.js`, `export-api.js`, `request/export.js`, `views/setting/index.vue`, `mail-vue/src/i18n/{en,vi,zh}.js`):**
+  - Giới hạn mỗi tệp `.mbox` ở tối đa **500 thư HOẶC ~25 MB tổng `attachments.size`** (`MAX_MBOX_ATT_BYTES = 25 * 1024 * 1024`), luôn đưa thư đầu tiên vào tệp ngay cả khi riêng thư đó vượt 25 MB để không bao giờ bị kẹt.
+  - Chuyển từ `page`/`OFFSET` sang cursor `afterId` (`e.email_id > ? ORDER BY e.email_id ASC LIMIT ?` với `size + 1`), trả header `X-Export-Next-After` (chuỗi rỗng `""` khi đã hết) và `Access-Control-Expose-Headers: Content-Disposition, X-Export-Count, X-Export-Total, X-Export-Next-After`.
+  - Stream phản hồi `.mbox` qua `ReadableStream` (`pull()` xử lý từng thư một và tải đính kèm riêng của đúng thư đó rồi giải phóng ngay, không còn giữ toàn bộ 500 thư + đính kèm + base64 cùng lúc trong RAM).
+  - `/email/export/count` trả thêm `totalAttBytes` và `minFiles` (tính theo cả số thư và tổng dung lượng đính kèm); cập nhật câu i18n `exportSummary` sang dạng "ít nhất {files} tệp" / "at least {files} file(s)" / "至少 {files} 个文件".
+  - Frontend (`downloadMbox` + `handleExportMbox`) đọc `X-Export-Next-After` và tự động tải tuần tự `-part1`, `-part2`, … cho tới khi rỗng.
+- **N1 (`mail-vue/src/views/user/index.vue`):** Mở rộng cột **Dung lượng** lên `min-width="175"` và cho phép `.storage-cell` xuống dòng gọn (`white-space: normal; word-break: break-word; line-height: 1.35;`) để không bị cắt/chạm vào nhãn trạng thái trên màn hình 1280px tiếng Việt.
+- **Test bổ sung (`mail-worker/test/phase9-export-quota.spec.js`):**
+  - Test R1: seed thư + đính kèm với `storage_used = 0`, gọi `POST /api/init`, kiểm tra `storage_used` khớp chính xác tổng byte.
+  - Test R2: seed 3 thư mỗi thư có đính kèm `size = 15 * 1024 * 1024` (15 MB), lặp gọi `GET /api/email/export/mbox?folder=inbox&afterId=...&part=...` theo header `X-Export-Next-After` cho tới rỗng → xác nhận tách thành 3 tệp (`-part1.mbox`..`-part3.mbox`), đủ 3 thư, 0 trùng, 0 thiếu.
+
+Kiểm tra:
+- `node --check mail-worker/src/init/init.js mail-worker/src/service/export-service.js mail-worker/src/api/export-api.js`: `node-syntax-check-ok`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 8 passed (8) | Tests 66 passed (66)` (`phase9-export-quota.spec.js`: 5/5 passed)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.63s`
+- Kiểm tra tĩnh: 0 ký tự `@` chưa escape trong `mail-vue/src/i18n/{en,vi,zh}.js`; 0 `v-perm` trên `<el-tooltip>`.
+
+Cần duyệt: không có (không cài thêm package, không xoá file).
+Việc chủ dự án phải tự làm:
+1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_8DB` (thêm `role.storage_limit`, `user.storage_used` và tự động backfill dung lượng hiện có).

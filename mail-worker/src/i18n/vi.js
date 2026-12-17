@@ -103,6 +103,7 @@ const vi = {
 	emptyFilterRuleCondition: 'Vui lòng nhập ít nhất một điều kiện khớp',
 	emptyFilterRuleAction: 'Vui lòng chọn ít nhất một hành động',
 	filterRuleNotFound: 'Không tìm thấy quy tắc lọc',
+	storageQuotaExceeded: 'Đã vượt quá dung lượng lưu trữ hộp thư',
 	perms: {
 		"邮件": "Thư",
 		"邮件发送": "Gửi thư",

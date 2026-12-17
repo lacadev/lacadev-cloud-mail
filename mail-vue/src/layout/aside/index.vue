@@ -133,6 +133,25 @@
           <span class="menu-name" style="margin-left: 22px">{{$t('SystemSettings')}}</span>
         </el-menu-item>
       </el-menu>
+
+      <div class="storage-meter">
+        <div class="storage-meter-head">
+          <span class="storage-meter-label">{{ $t('storageUsage') }}</span>
+          <span class="storage-meter-value" :class="{ 'is-warn': storagePercent >= 90 && storagePercent < 100, 'is-full': storagePercent >= 100 }">
+            {{ storageSummaryText }}
+          </span>
+        </div>
+        <div v-if="storageLimitBytes > 0" class="storage-bar-track">
+          <div
+              class="storage-bar-fill"
+              :class="{ 'is-warn': storagePercent >= 90 && storagePercent < 100, 'is-full': storagePercent >= 100 }"
+              :style="{ width: Math.min(100, storagePercent) + '%' }"
+          />
+        </div>
+        <div v-if="storageLimitBytes > 0 && storagePercent >= 90" class="storage-warn-note" :class="{ 'is-full': storagePercent >= 100 }">
+          {{ storagePercent >= 100 ? $t('storageFullWarn') : $t('storageNearFullWarn') }}
+        </div>
+      </div>
     </div>
   </el-scrollbar>
 
@@ -174,7 +193,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import router from "@/router/index.js";
 import { useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
@@ -182,15 +201,33 @@ import {Icon} from "@iconify/vue";
 import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
 import {useEmailStore} from "@/store/email.js";
+import {useUserStore} from "@/store/user.js";
 import {LABEL_COLORS, getLabelDotColor, useLabelStore} from "@/store/label.js";
 import {labelAdd, labelDelete, labelSet} from "@/request/label.js";
+import {formatBytes} from "@/utils/file-utils.js";
 
 const { t } = useI18n();
 const settingStore = useSettingStore();
 const uiStore = useUiStore();
 const emailStore = useEmailStore();
+const userStore = useUserStore();
 const labelStore = useLabelStore();
 const route = useRoute();
+
+const storageUsedBytes = computed(() => Number(userStore.user.storageUsed || 0));
+const storageLimitMb = computed(() => Number(userStore.user.storageLimit || userStore.user.role?.storageLimit || 0));
+const storageLimitBytes = computed(() => storageLimitMb.value > 0 ? storageLimitMb.value * 1024 * 1024 : 0);
+const storagePercent = computed(() => {
+  if (storageLimitBytes.value <= 0) return 0;
+  return Math.round((storageUsedBytes.value / storageLimitBytes.value) * 100);
+});
+const storageSummaryText = computed(() => {
+  const used = formatBytes(storageUsedBytes.value);
+  if (storageLimitBytes.value > 0) {
+    return `${used} / ${formatBytes(storageLimitBytes.value)}`;
+  }
+  return `${used} / ${t('unlimited')}`;
+});
 
 const labelDialogVisible = ref(false);
 const labelDialogMode = ref('create');
@@ -575,6 +612,81 @@ async function submitLabelDialog() {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.storage-meter {
+  margin: 14px 12px 16px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--laca-chrome-divider);
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.storage-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.storage-meter-label {
+  color: var(--laca-chrome-label);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.storage-meter-value {
+  color: rgba(255, 255, 255, 0.85);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  &.is-warn {
+    color: var(--el-color-warning);
+    font-weight: 600;
+  }
+
+  &.is-full {
+    color: var(--el-color-danger);
+    font-weight: 600;
+  }
+}
+
+.storage-bar-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.storage-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.85);
+  transition: width 0.25s ease;
+
+  &.is-warn {
+    background: var(--el-color-warning);
+  }
+
+  &.is-full {
+    background: var(--el-color-danger);
+  }
+}
+
+.storage-warn-note {
+  font-size: 11px;
+  color: var(--el-color-warning);
+  line-height: 1.3;
+
+  &.is-full {
+    color: var(--el-color-danger);
+  }
 }
 
 </style>

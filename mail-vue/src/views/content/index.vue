@@ -84,7 +84,7 @@
       />
 
       <el-dropdown
-          v-if="!isScheduled && emailStore.contentData.delType === 'logic'"
+          v-if="!isScheduled && (emailStore.contentData.delType === 'logic' || emailStore.contentData.delType === 'permanent')"
           trigger="click"
           @command="handleMoreCommand"
       >
@@ -93,7 +93,13 @@
         </button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item command="filterLikeThis">
+            <el-dropdown-item command="downloadEml">
+              <div class="reader-menu-item">
+                <Icon icon="mdi:download-outline" width="16" height="16" />
+                <span>{{ $t('downloadEml') }}</span>
+              </div>
+            </el-dropdown-item>
+            <el-dropdown-item v-if="emailStore.contentData.delType === 'logic'" divided command="filterLikeThis">
               <div class="reader-menu-item">
                 <Icon icon="mdi:filter-outline" width="16" height="16" />
                 <span>{{ $t('filterMessagesLikeThese') }}</span>
@@ -306,6 +312,7 @@ import {EmailUnreadEnum} from "@/enums/email-enum.js";
 import LabelPicker from "@/components/label-picker/index.vue";
 import {getLabelColorStyle, useLabelStore} from "@/store/label.js";
 import {labelAssign} from "@/request/label.js";
+import {downloadEml} from "@/request/export.js";
 
 const uiStore = useUiStore();
 const settingStore = useSettingStore();
@@ -382,7 +389,17 @@ async function removeSingleLabel(labelId) {
   onReaderLabelsUpdated({ removeLabelIds: [labelId] })
 }
 
-function handleMoreCommand(cmd) {
+async function handleMoreCommand(cmd) {
+  if (cmd === 'downloadEml') {
+    const target = activeEmail.value || email
+    if (!target?.emailId) return
+    try {
+      await downloadEml(target.emailId)
+    } catch (e) {
+      ElMessage({ message: e?.message || t('exportFailedMsg'), type: 'error', plain: true })
+    }
+    return
+  }
   if (cmd === 'filterLikeThis') {
     const target = activeEmail.value || email
     labelStore.filterPrefill = {

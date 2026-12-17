@@ -14,6 +14,8 @@ import aiService from '../service/ai-service';
 import userBlockService from '../service/user-block-service';
 import autoReplyService from '../service/auto-reply-service';
 import filterRuleService from '../service/filter-rule-service';
+import storageService, { calcEmailBytes } from '../service/storage-service';
+import { t } from '../i18n/i18n';
 
 export async function email(message, env, ctx) {
 
@@ -74,6 +76,7 @@ export async function email(message, env, ctx) {
 		}
 
 		let userRow = {}
+		let recipientRole = null
 
 		if (account) {
 			 userRow = await userService.selectByIdIncludeDel({ env: env }, account.userId);
@@ -81,7 +84,8 @@ export async function email(message, env, ctx) {
 
 		if (account && userRow.email !== env.admin) {
 
-			let { banEmail, availDomain } = await roleService.selectByUserId({ env: env }, account.userId);
+			recipientRole = await roleService.selectByUserId({ env: env }, account.userId);
+			let { banEmail, availDomain } = recipientRole || {};
 
 			if (!roleService.hasAvailDomainPerm(availDomain, message.to)) {
 				message.setReject('The recipient is not authorized to use this domain.');
@@ -97,6 +101,23 @@ export async function email(message, env, ctx) {
 				}
 			}
 
+		}
+
+		const incomingBytes = calcEmailBytes(
+			{ content: email.html || '', text: email.text || '' },
+			(email.attachments || []).map(item => ({ size: item.content?.length ?? item.content?.byteLength ?? 0 }))
+		);
+
+		if (account && userRow?.userId && userRow.email !== env.admin) {
+			const overQuota = await storageService.isOverQuota(
+				{ env },
+				account.userId,
+				{ userRow, roleRow: recipientRole, incomingBytes }
+			);
+			if (overQuota) {
+				message.setReject(t('storageQuotaExceeded'));
+				return;
+			}
 		}
 
 		if (account && !isSpam) {
@@ -166,6 +187,11 @@ export async function email(message, env, ctx) {
 		}
 
 		emailRow = await emailService.completeReceive({ env }, account ? emailConst.status.RECEIVE : emailConst.status.NOONE, emailRow.emailId);
+
+		if (account && emailRow.userId > 0) {
+			const savedBytes = calcEmailBytes({ content: emailRow.content, text: emailRow.text }, attachments);
+			await storageService.adjustUserStorage({ env }, emailRow.userId, savedBytes);
+		}
 
 		if (isSpam) {
 			return;

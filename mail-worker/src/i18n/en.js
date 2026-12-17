@@ -103,6 +103,7 @@ const en = {
 	emptyFilterRuleCondition: 'Please enter at least one match condition',
 	emptyFilterRuleAction: 'Please select at least one action',
 	filterRuleNotFound: 'Filter rule not found',
+	storageQuotaExceeded: 'Mailbox storage quota exceeded',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send Email",

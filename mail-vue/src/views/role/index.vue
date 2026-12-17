@@ -34,6 +34,11 @@
           </template>
         </el-table-column>
         <el-table-column :label="$t('order')" :width="sortWidth" prop="sort"/>
+        <el-table-column v-if="desShow" :label="$t('storageLimitMb')" width="140" prop="storageLimit">
+          <template #default="props">
+            <span>{{ Number(props.row.storageLimit) > 0 ? `${props.row.storageLimit} MB` : $t('unlimited') }}</span>
+          </template>
+        </el-table-column>
         <el-table-column v-if="desShow" :label="$t('description')" min-width="200" prop="description">
           <template #default="props">
             <div class="description">
@@ -107,6 +112,12 @@
         <div class="dialog-input">
           <el-input-number :placeholder="$t('order')" :min="0" :max="9999" v-model.number="form.sort"
                            controls-position="right" autocomplete="off"/>
+        </div>
+        <div class="dialog-input storage-limit-row">
+          <span class="storage-limit-label">{{ $t('storageLimitMb') }}</span>
+          <el-input-number :min="0" :max="102400" v-model.number="form.storageLimit"
+                           controls-position="right" size="small" autocomplete="off"/>
+          <span class="storage-limit-hint">{{ $t('storageLimitHint') }}</span>
         </div>
         <el-radio-group v-model="expand" size="small" @change="expandChange" class="perm-expand">
           <el-radio-button :label="$t('expand')" :value="true"/>
@@ -198,6 +209,7 @@ const form = reactive({
   sendType: 'count',
   sendCount: 0,
   accountCount: 0,
+  storageLimit: 0,
   sort: 0,
   isDefault: 0,
   availDomain: []
@@ -342,6 +354,7 @@ function resetForm() {
   form.sendType = 'count'
   form.sendCount = 0
   form.accountCount = 0
+  form.storageLimit = 0
   form.banEmail = []
   form.availDomain = []
   tree.value.setCheckedKeys([])
@@ -358,6 +371,7 @@ function openRoleSet(role) {
   form.sendType = role.sendType
   form.sendCount = role.sendCount
   form.accountCount = role.accountCount
+  form.storageLimit = Number(role.storageLimit || 0)
   form.banEmail = role.banEmail
   form.availDomain = role.availDomain
   nextTick(() => {
@@ -564,5 +578,22 @@ window.onresize = () => {
 .btn {
   width: 100%;
   margin-top: 15px;
+}
+
+.storage-limit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.storage-limit-label {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+
+.storage-limit-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

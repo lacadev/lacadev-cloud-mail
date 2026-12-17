@@ -209,7 +209,8 @@
                             :style="getLabelColorStyle(lbl.color)"
                             :title="lbl.name"
                         >{{ lbl.name }}</span>
-                        <span v-if="item.labels.length > 3" class="row-label-more">+{{ item.labels.length - 3 }}</span>
+                        <span v-if="item.labels.length > 3" class="row-label-more row-label-more-desktop">+{{ item.labels.length - 3 }}</span>
+                        <span v-if="item.labels.length > 1" class="row-label-more row-label-more-mobile">+{{ item.labels.length - 1 }}</span>
                       </span>
                       <span class="subject-text">
                         <slot name="subject" :email="item" >
@@ -2085,6 +2086,28 @@ function loadData() {
   line-height: 16px;
   color: var(--laca-label-gray);
   background: var(--laca-label-gray-bg);
+}
+
+.row-label-more-mobile {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .row-label-chip {
+    max-width: 72px;
+
+    &:nth-child(n + 2) {
+      display: none;
+    }
+  }
+
+  .row-label-more-desktop {
+    display: none;
+  }
+
+  .row-label-more-mobile {
+    display: inline-block;
+  }
 }
 
 .unread {

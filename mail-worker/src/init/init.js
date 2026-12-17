@@ -1,4 +1,5 @@
 import settingService from '../service/setting-service';
+import storageService from '../service/storage-service';
 import emailUtils from '../utils/email-utils';
 import {emailConst} from "../const/entity-const";
 import cryptoUtils from '../utils/crypto-utils';
@@ -49,8 +50,24 @@ const dbInit = {
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
 		await this.v3_7DB(c);
+		await this.v3_8DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v3_8DB(c) {
+		const alterStatements = [
+			`ALTER TABLE role ADD COLUMN storage_limit INTEGER NOT NULL DEFAULT 0;`,
+			`ALTER TABLE user ADD COLUMN storage_used INTEGER NOT NULL DEFAULT 0;`
+		];
+		for (const stmt of alterStatements) {
+			try {
+				await c.env.db.prepare(stmt).run();
+			} catch (e) {
+				console.warn(`跳过字段：${e.message}`);
+			}
+		}
+		await storageService.recalculateAllUsersStorage(c);
 	},
 
 	async v3_7DB(c) {

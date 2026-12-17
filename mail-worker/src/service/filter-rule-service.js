@@ -48,6 +48,14 @@ function parseJsonOrObject(raw, fallback = {}) {
 	return isPlainObject(raw) ? raw : null;
 }
 
+function escapeHtmlText(text) {
+	return String(text || '')
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;');
+}
+
 function stripHtmlToText(html) {
 	return String(html || '')
 		.replace(/<style[\s\S]*?<\/style>/gi, ' ')
@@ -647,7 +655,7 @@ const filterRuleService = {
 							const forwardAttIds = attRows.map(r => r.attId);
 							const rawSubject = String(emailRow.subject || '');
 							const fwdSubject = /^fwd:/i.test(rawSubject.trim()) ? rawSubject : `Fwd: ${rawSubject}`;
-							const fwdContent = emailRow.content || (emailRow.text ? `<pre>${emailRow.text}</pre>` : '');
+							const fwdContent = emailRow.content || (emailRow.text ? `<pre>${escapeHtmlText(emailRow.text)}</pre>` : '');
 
 							await emailService.send(
 								c,

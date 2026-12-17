@@ -18,6 +18,7 @@ import { t } from '../i18n/i18n'
 import reqUtils from '../utils/req-utils';
 import {oauth} from "../entity/oauth";
 import oauthService from "./oauth-service";
+import role from "../entity/role";
 
 const userService = {
 
@@ -45,6 +46,8 @@ const userService = {
 		user.role = roleRow;
 		user.type = userRow.type;
 		user.threadMode = userRow.threadMode ?? 1;
+		user.storageUsed = Number(userRow.storageUsed || 0);
+		user.storageLimit = Number(roleRow?.storageLimit || 0);
 		user.autoReply = {
 			enabled: userRow.autoReplyEnabled ?? 0,
 			subject: userRow.autoReplySubject || '',
@@ -56,6 +59,7 @@ const userService = {
 		if (c.env.admin === userRow.email) {
 			user.role = constant.ADMIN_ROLE
 			user.type = 0;
+			user.storageLimit = 0;
 		}
 
 		return user;
@@ -227,15 +231,18 @@ const userService = {
 
 		const types = [...new Set(list.map(user => user.type))];
 
-		const [emailCounts, delEmailCounts, sendCounts, delSendCounts, accountCounts, delAccountCounts, roleList] = await Promise.all([
+		const [emailCounts, delEmailCounts, sendCounts, delSendCounts, accountCounts, delAccountCounts, roleList, roleQuotaRows] = await Promise.all([
 			emailService.selectUserEmailCountList(c, userIds, emailConst.type.RECEIVE),
 			emailService.selectUserEmailCountList(c, userIds, emailConst.type.RECEIVE, isDel.DELETE),
 			emailService.selectUserEmailCountList(c, userIds, emailConst.type.SEND),
 			emailService.selectUserEmailCountList(c, userIds, emailConst.type.SEND, isDel.DELETE),
 			accountService.selectUserAccountCountList(c, userIds),
 			accountService.selectUserAccountCountList(c, userIds, isDel.DELETE),
-			roleService.selectByIdsHasPermKey(c, types,'email:send')
+			roleService.selectByIdsHasPermKey(c, types,'email:send'),
+			types.length > 0 ? orm(c).select({ roleId: role.roleId, storageLimit: role.storageLimit }).from(role).where(inArray(role.roleId, types)).all() : Promise.resolve([])
 		]);
+
+		const storageLimitMap = Object.fromEntries((roleQuotaRows || []).map(r => [r.roleId, Number(r.storageLimit || 0)]));
 
 		const receiveMap = Object.fromEntries(emailCounts.map(item => [item.userId, item.count]));
 		const sendMap = Object.fromEntries(sendCounts.map(item => [item.userId, item.count]));
@@ -275,6 +282,8 @@ const userService = {
 				user.type = 0
 			}
 
+			user.storageUsed = Number(user.storageUsed || 0);
+			user.storageLimit = user.email === c.env.admin ? 0 : (storageLimitMap[user.type] || 0);
 			user.sendAction = sendAction;
 		}
 

@@ -93,6 +93,13 @@
                            :filtered-value="filteredValue" :filters="filters" v-if="accountNumShow"
                            :label="$t('tabMailboxes')"
                            prop="accountCount"/>
+          <el-table-column v-if="accountNumShow" :label="$t('tabStorage')" min-width="175" prop="storageUsed">
+            <template #default="props">
+              <span :class="storageCellClass(props.row)">
+                {{ formatUserStorage(props.row) }}
+              </span>
+            </template>
+          </el-table-column>
           <el-table-column v-if="createTimeShow" :label="$t('tabRegisteredAt')" min-width="160" prop="createTime">
             <template #default="props">
               {{ tzDayjs(props.row.createTime).format('YYYY-MM-DD HH:mm') }}
@@ -408,6 +415,7 @@
 
 <script setup>
 import {defineOptions, h, reactive, ref, watch} from 'vue'
+import {formatBytes} from "@/utils/file-utils.js";
 import {
   userList,
   userDelete,
@@ -517,6 +525,24 @@ const accountParams = reactive({
   total: 0,
   userId: 0,
 })
+
+function formatUserStorage(row) {
+  const used = formatBytes(Number(row?.storageUsed || 0));
+  const limitMb = Number(row?.storageLimit || 0);
+  if (limitMb > 0) {
+    return `${used} / ${formatBytes(limitMb * 1024 * 1024)}`;
+  }
+  return used;
+}
+
+function storageCellClass(row) {
+  const limitMb = Number(row?.storageLimit || 0);
+  if (limitMb <= 0) return 'storage-cell';
+  const pct = (Number(row?.storageUsed || 0) / (limitMb * 1024 * 1024)) * 100;
+  if (pct >= 100) return 'storage-cell is-full';
+  if (pct >= 90) return 'storage-cell is-warn';
+  return 'storage-cell';
+}
 
 roleSelectUse().then(list => {
   roleList.length = 0
@@ -1338,5 +1364,23 @@ function adjustWidth() {
 
 :deep(.el-message-box__container) {
   align-items: start;
+}
+
+.storage-cell {
+  display: inline-block;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+
+  &.is-warn {
+    color: var(--el-color-warning);
+    font-weight: 600;
+  }
+
+  &.is-full {
+    color: var(--el-color-danger);
+    font-weight: 600;
+  }
 }
 </style>

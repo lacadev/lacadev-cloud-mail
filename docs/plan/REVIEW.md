@@ -328,3 +328,39 @@ Ghi chú (không chặn duyệt, làm khi tiện — có thể gộp vào Phase 
   Nên escape `& < > "` trước khi bọc `<pre>` (thư chỉ có text/plain mà chứa `<` sẽ hiển thị sai ở người nhận).
 - N3. (có thể có từ trước, không do Phase 8) Dark mode, khung đọc thư: dòng nội dung "reply" có dải nền xám nhạt.
   Cần xem lại style nền của thân thư trong dark mode.
+
+## PHASE 9 CHANGES REQUESTED
+Thời gian: 2026-12-16
+Người review: Claude Code
+
+### Đã kiểm, đạt
+- `npx vitest run`: 8 file, 64/64 pass. `vite build` thành công. `POST /api/init` (`v3_8DB`) trả `success`.
+- Chạy thật trên worker test riêng (alice/bob/carol/admin):
+  - **.eml:** thư tiếng Việt, có Cc, Bcc, đính kèm. Tải về `message/rfc822`, tên tệp UTF-8 đúng. `postal-mime` đọc lại đúng tiêu đề, người gửi, Cc, HTML, text, đính kèm (byte giống hệt bản gốc). Bản của người nhận **không có `Bcc`**; bản Đã gửi của người gửi có `Bcc` (đúng plan). bob tải thư của alice → 404.
+  - **mbox:** Hộp thư 14 thư → 1 tệp `inbox.mbox`, 14 dòng `From `, tách từng thư và `postal-mime` đọc lại đúng (cả đính kèm). alice xuất theo nhãn của bob → "Label not found".
+  - **Hạn mức:** nhận một thư tăng `storage_used` đúng 1007 byte; xoá vào Thùng rác không đổi; xoá vĩnh viễn giảm đúng 1007. Vượt hạn mức: thư nội bộ bob→alice bị trả (bản Đã gửi của bob ghi "Mailbox storage quota exceeded"), thư ngoài qua handler email bị từ chối (không có dòng nào trong DB), alice gửi bị 403 i18n; vẫn đọc, xoá, xuất được. `storage_limit = 0` gửi bình thường.
+  - **Giao diện** (1280/375, en/vi, sáng/tối): thanh dung lượng menu trái (cam từ 90%), menu ⋮ khung đọc → "Tải xuống (.eml)" tải được ở cả 1280 và 375, khối "Dữ liệu" báo "14 thư — sẽ tải xuống 1 tệp" và tải được `inbox.mbox`, ô "Dung lượng (MB)" trong hộp sửa vai trò, cột Dung lượng ở trang Vai trò và Người dùng. Không cuộn ngang, 0 lỗi console.
+  - **N1–N3 của Phase 8:** đạt. 375px chỉ còn 1 chip + `+3`, tiêu đề đủ chỗ; chuyển tiếp text/plain đã escape; dark mode không còn dải xám ở thân thư.
+
+### Phải sửa
+- **R1 — `storage_used` = 0 cho mọi thư cũ cho tới lần cron đầu tiên.** `v3_8DB` chỉ thêm cột với mặc định `0`, không tính lại. Sau khi deploy, mọi user hiện gần 0 (trên DB test: carol 5 thư nhận mà hiện 1.52 KB, alice thật là 3443 byte mà hiện 1555) và hạn mức không có tác dụng tới 16:00 UTC hôm sau. Sửa: cuối `v3_8DB` gọi `storageService.recalculateAllUsersStorage(c)` (chạy được nhiều lần, vô hại).
+- **R2 — Xuất mbox đọc hết đính kèm của tối đa 500 thư vào bộ nhớ.** `loadAttachmentsWithBytes` giữ toàn bộ byte đính kèm, rồi `buildEml` nhân thêm base64 (~1,37 lần) và `chunks.join('')` thêm một bản nữa. Worker chỉ có 128 MB: thư mục có vài chục thư kèm tệp vài MB là worker chết (lỗi 1102), user không xuất được gì. Sửa:
+  - Mỗi tệp mbox dừng khi đủ 500 thư **hoặc** tổng `attachments.size` của các thư đã lấy vượt ~25 MB (thư đầu tiên luôn được lấy dù lớn hơn).
+  - Phân trang bằng con trỏ `afterId` (`email_id > ?` ORDER BY `email_id`) thay cho `page/offset`; trả `X-Export-Next-After` (rỗng khi hết). Frontend tải lần lượt `-part1`, `-part2`… theo con trỏ.
+  - `count` vẫn trả tổng số thư; câu "sẽ tải xuống N tệp" đổi thành "ít nhất N tệp" hoặc tính theo cả dung lượng, miễn không hứa sai.
+  - Test: 3 thư mỗi thư đính kèm 15 MB (giả lập `size`) → ra 2 tệp trở lên, không thư nào bị lặp hay bị sót.
+
+### Ghi chú (không chặn duyệt, làm cùng nếu tiện)
+- **N1:** trang Người dùng 1280px tiếng Việt, cột "Dung lượng" hẹp: "957.03 KB / 1.00 MB" bị cắt và dính vào badge "Đang hoạt động". Nới cột hoặc cho xuống dòng.
+
+## PHASE 9 APPROVED
+Thời gian: 2026-12-17
+Người review: Claude Code (round 2)
+
+- `npx vitest run`: 8 file, 66/66 pass. `vite build` thành công.
+- **R1 đạt:** đặt `storage_used = 0` cho mọi user rồi gọi `POST /api/init` → tính lại ngay (admin 2125, alice 4459, bob 10902, carol 1594 byte), không phải chờ cron.
+- **R2 đạt:** bob gửi alice 4 thư, mỗi thư đính kèm 7 MB byte ngẫu nhiên thật. `count` báo 18 thư, ~28 MB, "ít nhất 2 tệp". Tải theo con trỏ: `inbox-part1.mbox` (17 thư, 3 tệp lớn, next=78) rồi `inbox-part2.mbox` (1 thư, next rỗng). Tổng 18/18 thư, không trùng, không sót; `postal-mime` đọc lại cả 4 đính kèm, MD5 khớp từng byte. Không có lỗi bộ nhớ trong log worker.
+- Giao diện: nút "Xuất thư (.mbox)" tải đủ 2 phần ở 1280 sáng và 375 tối, câu "18 thư — sẽ tải xuống ít nhất 2 tệp" đúng. 0 lỗi console, không cuộn ngang.
+- **N1 đạt:** cột Dung lượng trang Người dùng đủ rộng, không còn dính badge.
+
+Ghi chú (có từ trước Phase 9, không chặn): khi lưu đính kèm có tên tiếng Việt vào KV, wrangler cảnh báo header `CF-KV-Metadata`/`Content-Disposition` chứa ký tự ngoài ASCII. Nên mã hoá tên tệp theo `filename*=UTF-8''…` ở nơi ghi KV.

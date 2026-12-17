@@ -33,7 +33,9 @@ const roleService = {
 
 		availDomain = availDomain.join(',');
 
-		roleRow = await orm(c).insert(role).values({...params, banEmail, availDomain, userId}).returning().get();
+		const storageLimit = Math.max(0, Math.floor(Number(params?.storageLimit || 0)) || 0);
+
+		roleRow = await orm(c).insert(role).values({...params, banEmail, availDomain, storageLimit, userId}).returning().get();
 
 		if (permIds.length === 0) {
 			return;
@@ -82,7 +84,9 @@ const roleService = {
 
 		availDomain = availDomain.join(',')
 
-		await orm(c).update(role).set({...params, banEmail, availDomain}).where(eq(role.roleId, roleId)).run();
+		const storageLimit = Math.max(0, Math.floor(Number(params?.storageLimit || 0)) || 0);
+
+		await orm(c).update(role).set({...params, banEmail, availDomain, storageLimit}).where(eq(role.roleId, roleId)).run();
 		await orm(c).delete(rolePerm).where(eq(rolePerm.roleId, roleId)).run();
 
 		if (permIds.length > 0) {

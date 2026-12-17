@@ -7,6 +7,7 @@
 <script setup>
 import { ref, onMounted, watch } from 'vue'
 import { sanitizeEmail } from '@/utils/sanitize-email.js'
+import { useUiStore } from '@/store/ui.js'
 
 const props = defineProps({
   html: {
@@ -15,14 +16,39 @@ const props = defineProps({
   }
 })
 
+const uiStore = useUiStore()
 const container = ref(null)
 const contentBox = ref(null)
 let shadowRoot = null
+
+function hasRichLightStyling(styles, bodyStyle, bodyNodes) {
+  if (styles.length > 0 || /background|color\s*:/i.test(bodyStyle || '')) {
+    return true
+  }
+  for (const node of bodyNodes) {
+    if (node.nodeType !== 1) continue
+    if (node.tagName === 'TABLE' || node.querySelector?.('table, [bgcolor], [style*="color"], [style*="background"]')) {
+      return true
+    }
+    const inlineStyle = node.getAttribute?.('style') || ''
+    if (/color\s*:|background/i.test(inlineStyle) || node.hasAttribute?.('bgcolor')) {
+      return true
+    }
+  }
+  return false
+}
 
 function updateContent() {
   if (!shadowRoot) return;
 
   const { styles, bodyStyle, bodyNodes } = sanitizeEmail(props.html)
+  const useDarkPlain = uiStore.dark && !hasRichLightStyling(styles, bodyStyle, bodyNodes)
+  const useDarkCard = uiStore.dark && !useDarkPlain
+
+  const fgColor = useDarkPlain ? '#e4e4e7' : '#13181D'
+  const linkColor = useDarkPlain ? '#60a5fa' : '#0E70DF'
+  const contentBg = useDarkPlain ? 'transparent' : '#FFFFFF'
+  const cardExtra = useDarkCard ? 'padding: 14px 16px; border-radius: 6px; box-sizing: border-box;' : ''
 
   shadowRoot.innerHTML = `
     <style>
@@ -34,7 +60,7 @@ function updateContent() {
                     'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
         font-size: 14px;
         line-height: 1.5;
-        color: #13181D;
+        color: ${fgColor};
         word-break: break-word;
       }
 
@@ -49,14 +75,16 @@ function updateContent() {
 
       a {
         text-decoration: none;
-        color: #0E70DF;
+        color: ${linkColor};
       }
 
       .shadow-content {
-        background: #FFFFFF;
+        background: ${contentBg};
+        color: ${fgColor};
         width: fit-content;
         height: fit-content;
         min-width: 100%;
+        ${cardExtra}
       }
 
       img:not(table img) {
@@ -101,7 +129,7 @@ onMounted(() => {
   autoScale()
 })
 
-watch(() => props.html, () => {
+watch(() => [props.html, uiStore.dark], () => {
   updateContent()
   autoScale()
 })
