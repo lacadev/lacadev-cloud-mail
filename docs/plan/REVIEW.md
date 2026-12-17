@@ -364,3 +364,47 @@ Người review: Claude Code (round 2)
 - **N1 đạt:** cột Dung lượng trang Người dùng đủ rộng, không còn dính badge.
 
 Ghi chú (có từ trước Phase 9, không chặn): khi lưu đính kèm có tên tiếng Việt vào KV, wrangler cảnh báo header `CF-KV-Metadata`/`Content-Disposition` chứa ký tự ngoài ASCII. Nên mã hoá tên tệp theo `filename*=UTF-8''…` ở nơi ghi KV.
+
+## PHASE 10 CHANGES REQUESTED
+Thời gian: 2026-12-17
+Người review: Claude Code
+
+### Đã kiểm và đạt
+- `npx vitest run`: 72/72 pass. `vite build --mode release` thành công; `dist/sw.js` có `importScripts("/push-sw.js")`, có `dist/push-sw.js` và `dist/tinymce/langs/vi.js`.
+- `POST /api/init` (`v3_9DB`) chạy được: có bảng `push_subscription` (endpoint UNIQUE, index theo user) và cột `user.push_hide_content`.
+- **Mã hoá kiểm độc lập:** gửi payload tiếng Việt + emoji qua `sendWebPush`, giải mã lại bằng một bản cài RFC 8291 riêng viết bằng `node:crypto` (ECDH + HKDF + AES-128-GCM) → khớp từng ký tự; header RFC 8188 đúng (rs 4096, idlen 65, delimiter 0x02). JWT VAPID verify bằng `node:crypto` → đúng `alg ES256`, `aud` = origin endpoint, `exp` 12h, `k` khớp public key.
+- **Chạy thật trên worker test** (receiver HTTP giả lập push service, giải mã từng request nhận được):
+  - "Gửi thử" → 1 request, payload test. bob gửi alice → 1 request, `sender`/`subject`/`emailId` đúng thư trong DB. Thư ngoài (`/cdn-cgi/handler/email`) → 1 request.
+  - bob gửi carol → alice không nhận gì. Quy tắc lọc đánh dấu đã đọc → không gửi. Người gửi bị chặn (thư vào Spam) → không gửi.
+  - Bật "Ẩn nội dung" → payload chỉ còn `{hidden:true, emailId}`.
+  - Endpoint trả 410 → subscription bị xoá, endpoint còn lại vẫn nhận. Endpoint `http:` hoặc key sai → 400. bob huỷ subscription của alice → 403, bob "Gửi thử" khi không có subscription → 400.
+  - alice mở `/message?emailId=` của bob → server trả 404, không lộ nội dung.
+- **Giao diện:** thẻ "Thông báo" ở 1280/375, en/vi, sáng/tối: không cuộn ngang, câu báo trình duyệt chặn hiển thị rõ, nút "Gửi thử" bị khoá khi chưa bật. Thẻ tự ẩn khi server chưa có VAPID.
+- **10.2 TinyMCE tiếng Việt:** thanh công cụ ("In đậm", "Chèn/sửa liên kết", "Bảng", "Mã nguồn HTML"…) và hộp thoại liên kết ("Đường dẫn", "Văn bản hiển thị", "Huỷ", "Lưu") đều tiếng Việt.
+
+### Phải sửa
+- **R1. Bấm thông báo trên trình duyệt chưa từng mở thư nào thì không mở được thư, quay về Hộp thư.**
+  - Tái hiện: trình duyệt mới (localStorage không có `contentData.email`), đăng nhập, mở thẳng `/message?emailId=<id thư của mình>` → bị `router.replace('/inbox')`, console có 2 lỗi: `Cannot convert undefined or null to object` (từ `Object.keys(email)` trong `loadCurrentEmail`) và `Cannot read properties of null (reading 'isStar')` (template đọc `activeEmail.isStar` khi `email` là `null`).
+  - Nếu trước đó đã mở một thư (store persist còn object `email`) thì link chạy đúng, nên dễ bị bỏ sót khi test trên trình duyệt đã dùng.
+  - Hướng sửa (`views/content/index.vue`): khi `emailStore.contentData.email` là `null` thì gán một object reactive rỗng vào store trước khi lấy `const email = ...`, hoặc đổi `email` thành `ref` và thay cả object; template chỉ render phần đọc thư khi đã có `emailId` (hiện trạng thái đang tải trong lúc gọi `GET /email/detail`). Thêm kiểm tra: trình duyệt mới mở `/message?emailId=` → hiện đúng thư, 0 lỗi console.
+- **R2. Đăng xuất không huỷ thông báo trên thiết bị.**
+  - Đăng xuất xong, máy đó vẫn nhận thông báo có tên người gửi và tiêu đề thư của tài khoản vừa thoát. Trên máy dùng chung đây là lộ thông tin.
+  - Hướng sửa (`layout/header/index.vue`, `clickLogout`): trước khi gọi `logout` và xoá token, lấy `pushManager.getSubscription()`, nếu có thì gọi `POST /push/unsubscribe` với endpoint đó rồi `sub.unsubscribe()`; lỗi ở bước này không được chặn việc đăng xuất.
+
+### Ghi chú, không chặn duyệt
+- **N1.** Endpoint chấp nhận mọi host `https:`, nên worker sẽ POST tới bất kỳ URL nào một user tự đăng ký, mỗi khi có thư mới. Nên giới hạn host theo các push service phổ biến (`fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `web.push.apple.com`) để worker không bị dùng làm điểm chuyển request.
+- **N2.** `subscribe` với endpoint đang thuộc user khác thì chuyển endpoint sang user mới. Hợp lý cho trường hợp đổi tài khoản trên cùng trình duyệt; endpoint là URL bí mật của trình duyệt nên khó bị lạm dụng. Ghi lại để biết.
+- Không kiểm được việc trình duyệt headless đăng ký push thật (Chromium headless luôn báo quyền thông báo bị chặn) và chưa thử nhận thông báo thật trên Chrome/Firefox/Safari. Cần thử một lần sau khi deploy có VAPID.
+
+## PHASE 10 APPROVED (round 2)
+Thời gian: 2026-12-17
+Người review: Claude Code
+
+### Đã kiểm
+- `npx vitest run`: 73/73 pass. `vite build --mode release` thành công. `POST /api/init` chạy được.
+- **R1 đạt.** Trình duyệt mới (không có `contentData.email`) mở thẳng `/message?emailId=<id>` ở 1280px và 375px → hiện đúng thư, không cuộn ngang, 0 lỗi console. Trình duyệt đã từng mở thư khác → vẫn hiện đúng thư theo link. Mở thư từ danh sách như bình thường vẫn chạy. Mở `emailId` của user khác → quay về Hộp thư, không lỗi.
+- **R2 đạt.** Giả lập thiết bị đang có subscription (endpoint FCM), bấm Đăng xuất → gọi `POST /push/unsubscribe` (dòng trên server bị xoá), gọi `sub.unsubscribe()` trên trình duyệt, xoá token, về `/login`. Khi API unsubscribe lỗi mạng → vẫn đăng xuất bình thường, trình duyệt vẫn huỷ subscription (dòng server sẽ tự bị xoá ở lần đẩy kế tiếp nhờ 404/410).
+- **N1 đạt.** Từ chối (400): host lạ, `fcm.googleapis.com.evil.com`, cổng 8443, có `user:pass@`, `http:`, `push.services.mozilla.com` không có subdomain. Chấp nhận: `updates.push.services.mozilla.com`, `wns2-*.notify.windows.com`, `web.push.apple.com`, `fcm.googleapis.com`.
+
+### Còn lại
+- Chưa thử nhận thông báo thật trên Chrome/Firefox/Safari (headless chặn quyền thông báo). Cần thử một lần sau khi deploy có VAPID.

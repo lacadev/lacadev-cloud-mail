@@ -104,6 +104,11 @@ const vi = {
 	emptyFilterRuleAction: 'Vui lòng chọn ít nhất một hành động',
 	filterRuleNotFound: 'Không tìm thấy quy tắc lọc',
 	storageQuotaExceeded: 'Đã vượt quá dung lượng lưu trữ hộp thư',
+	pushNotConfigured: 'Máy chủ chưa cấu hình thông báo đẩy',
+	pushInvalidSubscription: 'Thông tin đăng ký thông báo không hợp lệ',
+	pushNoSubscription: 'Chưa bật thông báo đẩy trên thiết bị này',
+	pushTestTitle: 'Thông báo thử nghiệm',
+	pushTestBody: 'Thông báo đẩy đang hoạt động bình thường trên thiết bị này.',
 	perms: {
 		"邮件": "Thư",
 		"邮件发送": "Gửi thư",

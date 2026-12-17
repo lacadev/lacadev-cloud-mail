@@ -25,4 +25,5 @@ import '../api/signature-api'
 import '../api/label-api'
 import '../api/filter-rule-api'
 import '../api/export-api'
+import '../api/push-api'
 export default app;

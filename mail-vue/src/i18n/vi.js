@@ -572,7 +572,23 @@ const vi = {
     storageFullWarn: 'Đã vượt hạn mức dung lượng',
     storageLimitMb: 'Dung lượng (MB)',
     storageLimitHint: '0 = không giới hạn',
-    tabStorage: 'Dung lượng'
+    tabStorage: 'Dung lượng',
+    notificationsSection: 'Thông báo',
+    pushEnableDevice: 'Bật trên thiết bị này',
+    pushDeviceDesc: 'Nhận thông báo trình duyệt khi có thư mới vào hộp thư đến',
+    pushUnsupportedDesc: 'Trình duyệt này không hỗ trợ thông báo đẩy',
+    pushBlockedDesc: 'Trình duyệt đang chặn thông báo. Hãy cho phép trong cài đặt trang web rồi tải lại.',
+    pushHideContentLabel: 'Ẩn nội dung',
+    pushHideContentDesc: 'Chỉ hiện "Thư mới", không hiện người gửi hay tiêu đề',
+    pushTestLabel: 'Kiểm tra thông báo',
+    pushSendTestBtn: 'Gửi thử',
+    pushEnabledMsg: 'Đã bật thông báo đẩy trên thiết bị này',
+    pushDisabledMsg: 'Đã tắt thông báo đẩy trên thiết bị này',
+    pushPermissionDeniedMsg: 'Trình duyệt đã từ chối quyền hiển thị thông báo',
+    pushToggleErrorMsg: 'Không thể cập nhật cài đặt thông báo đẩy',
+    pushTestSentMsg: 'Đã gửi thông báo thử nghiệm',
+    pushTestExpiredMsg: 'Đăng ký thông báo đã hết hạn và bị xoá. Hãy bật lại.',
+    pushTestFailedMsg: 'Gửi thông báo thử nghiệm thất bại'
 }
 
 export default vi

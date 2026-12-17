@@ -750,3 +750,97 @@ Kiểm tra:
 Cần duyệt: không có (không cài thêm package, không xoá file).
 Việc chủ dự án phải tự làm:
 1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_8DB` (thêm `role.storage_limit`, `user.storage_used` và tự động backfill dung lượng hiện có).
+
+## PHASE 10 READY FOR REVIEW
+Thời gian: 2026-12-17 11:25
+Đã làm: 10.1 (Thông báo đẩy Web Push — `v3_9DB`), 10.2 (Trình soạn thư tiếng Việt TinyMCE)
+Chưa làm / lệch plan (lý do): không có (đầy đủ 10.1 và 10.2 theo plan; bổ sung thêm `GET /email/detail` kiểm quyền sở hữu để `notificationclick` mở đúng thư kể cả khi mở tab mới trực tiếp tới `/message?emailId=...`).
+File đã sửa:
+- `docs/deploy.md`
+- `mail-worker/src/entity/user.js`
+- `mail-worker/src/init/init.js`
+- `mail-worker/src/hono/webs.js`
+- `mail-worker/src/email/email.js`
+- `mail-worker/src/service/email-service.js`
+- `mail-worker/src/api/email-api.js`
+- `mail-worker/src/service/user-service.js`
+- `mail-worker/src/i18n/en.js`
+- `mail-worker/src/i18n/vi.js`
+- `mail-worker/src/i18n/zh.js`
+- `mail-vue/vite.config.js`
+- `mail-vue/src/request/email.js`
+- `mail-vue/src/views/content/index.vue`
+- `mail-vue/src/views/setting/index.vue`
+- `mail-vue/src/components/tiny-editor/index.vue`
+- `mail-vue/src/i18n/en.js`
+- `mail-vue/src/i18n/vi.js`
+- `mail-vue/src/i18n/zh.js`
+File mới:
+- `mail-worker/src/utils/web-push.js`
+- `mail-worker/src/entity/push-subscription.js`
+- `mail-worker/src/service/push-service.js`
+- `mail-worker/src/api/push-api.js`
+- `mail-worker/test/phase10-push.spec.js`
+- `mail-vue/public/push-sw.js`
+- `mail-vue/public/tinymce/langs/vi.js`
+- `mail-vue/src/request/push.js`
+Migration mới: `v3_9DB` trong `mail-worker/src/init/init.js` (idempotent):
+- `CREATE TABLE IF NOT EXISTS push_subscription (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT NOT NULL DEFAULT '', create_time DATETIME DEFAULT CURRENT_TIMESTAMP)` + index `idx_push_subscription_user(user_id)`.
+- `ALTER TABLE user ADD COLUMN push_hide_content INTEGER NOT NULL DEFAULT 0;` (bọc trong `try/catch`).
+Key i18n mới:
+- Backend (`mail-worker/src/i18n/{en,vi,zh}.js`): `pushNotConfigured`, `pushInvalidSubscription`, `pushNoSubscription`, `pushTestTitle`, `pushTestBody`.
+- Frontend (`mail-vue/src/i18n/{en,vi,zh}.js`): `notificationsSection`, `pushEnableDevice`, `pushDeviceDesc`, `pushUnsupportedDesc`, `pushBlockedDesc`, `pushHideContentLabel`, `pushHideContentDesc`, `pushTestLabel`, `pushSendTestBtn`, `pushEnabledMsg`, `pushDisabledMsg`, `pushPermissionDeniedMsg`, `pushToggleErrorMsg`, `pushTestSentMsg`, `pushTestExpiredMsg`, `pushTestFailedMsg`.
+Chi tiết thực hiện:
+- **10.1 Web Push (`web-push.js`, `push-service.js`, `push-api.js`, `push-sw.js`):**
+  - Thuần `crypto.subtle` không cài thêm package: mã hoá `aes128gcm` theo RFC 8291 (ECDH P-256 + HKDF + AES-128-GCM + header RFC 8188 86 byte) và ký JWT VAPID ES256 theo RFC 8292.
+  - Tự ẩn hoàn toàn tính năng khi chưa cấu hình đủ `vapid_public_key`, `vapid_private_key`, `vapid_subject`; đã hướng dẫn tạo khoá bằng Node WebCrypto và thiết lập secret trong `docs/deploy.md`.
+  - API `/push/config`, `/push/subscribe`, `/push/unsubscribe` (và `DELETE /push/subscribe`), `/push/test`: kiểm quyền sở hữu theo `user_id` (user khác không huỷ được subscription của người khác — HTTP 403), tự xoá subscription khi Push Service trả 404/410.
+  - Kích hoạt gửi thông báo qua `waitUntil` trong `email.js` (thư ngoài) và `email-service.js` (`HandleOnSiteEmail`, thư nội bộ) **chỉ cho thư chưa đọc nằm trong `inbox`** (bỏ qua Spam, Thùng rác và thư đã bị quy tắc lọc đánh dấu đã đọc). Payload chỉ gồm `sender`, `subject` (cắt 120 ký tự) và `emailId`; khi bật **Ẩn nội dung** chỉ gửi `{ hidden: true, emailId }` và Service Worker hiển thị `"Thư mới"` / `"New email"` / `"新邮件"`.
+  - `mail-vue/public/push-sw.js` xử lý `push` và `notificationclick` mở `/message?emailId=...`, nạp qua `workbox.importScripts: ['/push-sw.js']` trong `mail-vue/vite.config.js` (giữ nguyên cấu hình workbox, không cache thêm gì); `views/content/index.vue` hỗ trợ nạp thư theo `route.query.emailId` qua `GET /email/detail`.
+  - Trang Cài đặt thêm card **Thông báo** (chỉ hiện khi server có VAPID): công tắc bật thông báo trên thiết bị này (xin quyền khi bật, báo rõ khi trình duyệt chặn hoặc không hỗ trợ), tuỳ chọn ẩn nội dung, nút **Gửi thử**.
+- **10.2 Trình soạn thư tiếng Việt (TinyMCE):**
+  - Tạo `mail-vue/public/tinymce/langs/vi.js` định dạng `tinymce.addI18n('vi', {...})` dịch đủ 424/424 key từ `zh_CN.js` (+ `URL`), không tải tài nguyên ngoài.
+  - `mail-vue/src/components/tiny-editor/index.vue` map `vi` → `'vi'` trong `language` computed; giữ nguyên hoàn toàn bộ lọc `PreInit` của 7.1.
+Kiểm tra:
+- `esbuild` kiểm cú pháp 11 file backend: `PHASE10_ESBUILD_OK`
+- `node --check` 11 file backend + `push-sw.js` + `tinymce/langs/vi.js`: `ALL_SYNTAX_OK`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 9 passed (9) | Tests 72 passed (72)` (`phase10-push.spec.js`: 6/6 passed — khớp byte-từng-byte vector RFC 8291 Section 5, JWT VAPID ES256, ẩn khi thiếu VAPID, chống huỷ chéo user 403, tự xoá khi 410, lọc chỉ inbox chưa đọc & `pushHideContent`, ownership `/email/detail`)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 8.32s`; `mail-worker/dist/sw.js` có `importScripts("/push-sw.js")` (precache vẫn đúng 2 mục như cũ); `dist/push-sw.js` và `dist/tinymce/langs/vi.js` đều có mặt.
+- Kiểm tra tĩnh: `FE en-vi: [] en-zh: []`, `BE en-vi: [] en-zh: []`, 0 ký tự `@` chưa escape, 0 `v-perm` trên `<el-tooltip>`, `tinymce/langs/vi.js` thiếu 0/424 key so với `zh_CN.js`.
+Cần duyệt: không có (không cài thêm package, không xoá file).
+Việc chủ dự án phải tự làm:
+1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_9DB` (tạo bảng `push_subscription` và thêm `user.push_hide_content`).
+2. (Tuỳ chọn, để bật thông báo đẩy) Tạo cặp khoá VAPID theo hướng dẫn trong `docs/deploy.md` mục 1.3 và chạy `npx wrangler secret put vapid_public_key`, `vapid_private_key`, `vapid_subject`.
+
+## PHASE 10 READY FOR REVIEW (round 2)
+Thời gian: 2026-12-17 13:36
+
+Đã sửa đầy đủ các mục yêu cầu trong `docs/plan/REVIEW.md` mục **PHASE 10 CHANGES REQUESTED** (R1, R2 và N1):
+
+File đã sửa ở round 2:
+- `mail-vue/src/views/content/index.vue`
+- `mail-vue/src/request/push.js`
+- `mail-vue/src/layout/header/index.vue`
+- `mail-worker/src/service/push-service.js`
+- `mail-worker/test/phase10-push.spec.js`
+
+Chi tiết sửa:
+- **R1 (`mail-vue/src/views/content/index.vue`):**
+  - Khởi tạo `emailStore.contentData.email = {}` ngay trong setup nếu giá trị hiện tại là `null`/không phải object (trường hợp trình duyệt mới chưa từng mở thư nào).
+  - Thêm `loadingDetail` và `hasEmail`: chỉ render các nút thao tác (`isStar`, nhãn, phản hồi…) và thân thư khi đã có `emailId`, hiện trạng thái `<loading />` trong lúc gọi `GET /email/detail`.
+  - Dùng optional chaining ở `activeEmail.value?.cc/bcc/recipient`, `affectedThreadIds`, `readerTargetEmails` để không bao giờ phát sinh lỗi console trong lúc chuyển trang hoặc nạp dữ liệu.
+- **R2 (`mail-vue/src/layout/header/index.vue`, `mail-vue/src/request/push.js`):**
+  - Trong `clickLogout`, trước khi gọi `logout()` và xoá token, gọi `cleanupDevicePushOnLogout()`: lấy `navigator.serviceWorker.getRegistration()` → `reg.pushManager.getSubscription()`, nếu có thì gọi `POST /push/unsubscribe` (kèm `{ noMsg: true }`) rồi gọi `sub.unsubscribe()`. Mọi lỗi ở bước này đều được bắt im lặng để không bao giờ chặn việc đăng xuất.
+- **N1 (`mail-worker/src/service/push-service.js`, `mail-worker/test/phase10-push.spec.js`):**
+  - Thêm hàm `isAllowedPushEndpoint(endpoint)` giới hạn endpoint đăng ký Web Push chỉ cho các push service hợp lệ qua `https:` (cổng mặc định 443, không chứa thông tin đăng nhập): `fcm.googleapis.com`, `android.googleapis.com`, `web.push.apple.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `*.push.apple.com`; từ chối host tuỳ ý với HTTP 400 để tránh dùng worker làm điểm chuyển tiếp request.
+  - Bổ sung test Vitest cho danh sách host hợp lệ/bất hợp lệ và kiểm tra `POST /api/push/subscribe` từ chối `https://evil.example.com/ssrf-target` với HTTP 400.
+
+Kiểm tra:
+- `esbuild` kiểm cú pháp `mail-worker/src/service/push-service.js`: `PHASE10_R2_ESBUILD_OK`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: `Test Files 9 passed (9) | Tests 73 passed (73)` (`phase10-push.spec.js`: 7/7 passed)
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 8.34s`
+
+Cần duyệt: không có (không cài thêm package, không xoá file).
+Việc chủ dự án phải tự làm:
+1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_9DB`.
+2. (Tuỳ chọn, để bật thông báo đẩy) Tạo cặp khoá VAPID theo hướng dẫn trong `docs/deploy.md` mục 1.3 và cài secrets `vapid_public_key`, `vapid_private_key`, `vapid_subject`.

@@ -572,6 +572,22 @@ const zh = {
     storageFullWarn: '已超出存储配额',
     storageLimitMb: '存储空间 (MB)',
     storageLimitHint: '0 = 不限',
-    tabStorage: '已用空间'
+    tabStorage: '已用空间',
+    notificationsSection: '通知',
+    pushEnableDevice: '在此设备上开启推送',
+    pushDeviceDesc: '收件箱收到新邮件时接收浏览器推送通知',
+    pushUnsupportedDesc: '当前浏览器不支持推送通知',
+    pushBlockedDesc: '浏览器已阻止通知。请在网站权限设置中允许后刷新页面。',
+    pushHideContentLabel: '隐藏通知内容',
+    pushHideContentDesc: '仅显示“新邮件”，不显示发件人或主题',
+    pushTestLabel: '测试通知',
+    pushSendTestBtn: '发送测试',
+    pushEnabledMsg: '已在此设备上开启推送通知',
+    pushDisabledMsg: '已在此设备上关闭推送通知',
+    pushPermissionDeniedMsg: '浏览器拒绝了通知权限',
+    pushToggleErrorMsg: '更新推送通知设置失败',
+    pushTestSentMsg: '测试通知已发送',
+    pushTestExpiredMsg: '推送订阅已失效并被移除，请重新开启。',
+    pushTestFailedMsg: '发送测试通知失败'
 }
 export default zh

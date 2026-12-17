@@ -379,7 +379,54 @@
           </div>
         </div>
 
-        <!-- Card 7: Data & Export -->
+        <!-- Card 7: Notifications (Web Push) — hidden when server has no VAPID keys -->
+        <div v-if="pushConfigState.enabled" class="settings-card">
+          <div class="card-title">{{ $t('notificationsSection') }}</div>
+          <div class="card-content">
+            <div class="setting-row">
+              <div class="row-label">{{ $t('pushEnableDevice') }}</div>
+              <div class="row-value pref-toggle-row">
+                <el-switch
+                    v-model="pushDeviceEnabled"
+                    :loading="pushToggleLoading"
+                    :disabled="!pushSupported || pushPermission === 'denied'"
+                    @change="handlePushToggle"
+                />
+                <span v-if="!pushSupported" class="pref-desc">{{ $t('pushUnsupportedDesc') }}</span>
+                <span v-else-if="pushPermission === 'denied'" class="pref-desc push-blocked-text">{{ $t('pushBlockedDesc') }}</span>
+                <span v-else class="pref-desc">{{ $t('pushDeviceDesc') }}</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="row-label">{{ $t('pushHideContentLabel') }}</div>
+              <div class="row-value pref-toggle-row">
+                <el-switch
+                    v-model="pushHideContent"
+                    :active-value="1"
+                    :inactive-value="0"
+                    :loading="pushHideLoading"
+                    @change="handlePushHideContentChange"
+                />
+                <span class="pref-desc">{{ $t('pushHideContentDesc') }}</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="row-label">{{ $t('pushTestLabel') }}</div>
+              <div class="row-value">
+                <el-button
+                    size="small"
+                    :loading="pushTestLoading"
+                    :disabled="!pushDeviceEnabled"
+                    @click="handlePushTest"
+                >
+                  {{ $t('pushSendTestBtn') }}
+                </el-button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 8: Data & Export -->
         <div class="settings-card">
           <div class="card-title">{{ $t('dataSection') }}</div>
           <div class="card-content">
@@ -479,6 +526,7 @@ import FilterRuleDialog from "@/components/filter-rule-dialog/index.vue";
 import {parseTemplateJson, serializeTemplateData} from "@/utils/signature-template.js";
 import {filterRuleList, filterRuleAdd, filterRuleSet, filterRuleReorder, filterRuleDelete} from "@/request/filter-rule.js";
 import {exportCount, downloadMbox} from "@/request/export.js";
+import {pushConfig, pushSubscribe, pushUnsubscribe, pushSendTest} from "@/request/push.js";
 import {useLabelStore} from "@/store/label.js";
 import {resetPassword, userDelete, updatePreferences, blockList, blockAdd, blockDelete, getAutoReply, setAutoReply} from "@/request/my.js";
 import {signatureList, signatureAdd, signatureSet, signatureDelete} from "@/request/signature.js";
@@ -531,6 +579,15 @@ const exportScope = ref('folder:inbox')
 const exportLoading = ref(false)
 const exportCountLoading = ref(false)
 const exportInfo = reactive({ total: 0, totalPages: 0, pageSize: 500 })
+const pushSupported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+const pushConfigState = reactive({ loaded: false, enabled: false, publicKey: '', subscriptionCount: 0 })
+const pushPermission = ref(typeof Notification !== 'undefined' ? Notification.permission : 'default')
+const pushDeviceEnabled = ref(false)
+const pushCurrentEndpoint = ref('')
+const pushToggleLoading = ref(false)
+const pushHideContent = ref(userStore.user.pushHideContent ?? 0)
+const pushHideLoading = ref(false)
+const pushTestLoading = ref(false)
 const autoReplyLoading = ref(false)
 const autoReplyForm = reactive({
   enabled: 0,
@@ -1103,6 +1160,148 @@ async function handleExportMbox() {
   }
 }
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const rawData = window.atob(base64)
+  const outputArray = new Uint8Array(rawData.length)
+  for (let i = 0; i < rawData.length; i++) {
+    outputArray[i] = rawData.charCodeAt(i)
+  }
+  return outputArray
+}
+
+async function getPushRegistration() {
+  if (!('serviceWorker' in navigator)) return null
+  let reg = await navigator.serviceWorker.getRegistration()
+  if (!reg) {
+    reg = await navigator.serviceWorker.register('/sw.js').catch(() => null)
+  }
+  if (!reg) return null
+  try {
+    return await navigator.serviceWorker.ready
+  } catch (_) {
+    return reg
+  }
+}
+
+async function loadPushStatus() {
+  try {
+    const cfg = await pushConfig()
+    pushConfigState.loaded = true
+    pushConfigState.enabled = Boolean(cfg?.enabled)
+    pushConfigState.publicKey = cfg?.publicKey || ''
+    pushConfigState.subscriptionCount = Number(cfg?.subscriptionCount || 0)
+    pushHideContent.value = Number(cfg?.pushHideContent ?? userStore.user.pushHideContent ?? 0) ? 1 : 0
+    if (pushConfigState.enabled && pushSupported) {
+      pushPermission.value = Notification.permission
+      const reg = await navigator.serviceWorker.getRegistration()
+      const sub = reg?.pushManager ? await reg.pushManager.getSubscription() : null
+      if (sub && Notification.permission === 'granted') {
+        pushDeviceEnabled.value = true
+        pushCurrentEndpoint.value = sub.endpoint
+      } else {
+        pushDeviceEnabled.value = false
+        pushCurrentEndpoint.value = ''
+      }
+    } else {
+      pushDeviceEnabled.value = false
+      pushCurrentEndpoint.value = ''
+    }
+  } catch (_) {
+    pushConfigState.loaded = true
+    pushConfigState.enabled = false
+  }
+}
+
+async function handlePushToggle(nextVal) {
+  if (!pushSupported) {
+    pushDeviceEnabled.value = false
+    return
+  }
+  pushToggleLoading.value = true
+  try {
+    if (nextVal) {
+      const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
+      pushPermission.value = perm
+      if (perm !== 'granted') {
+        pushDeviceEnabled.value = false
+        ElMessage({ message: t('pushPermissionDeniedMsg'), type: 'warning', plain: true })
+        return
+      }
+      const reg = await getPushRegistration()
+      if (!reg?.pushManager) {
+        throw new Error(t('pushUnsupportedDesc'))
+      }
+      let sub = await reg.pushManager.getSubscription()
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(pushConfigState.publicKey)
+        })
+      }
+      const json = sub.toJSON()
+      await pushSubscribe({ endpoint: json.endpoint, keys: json.keys })
+      pushCurrentEndpoint.value = json.endpoint
+      pushDeviceEnabled.value = true
+      ElMessage({ message: t('pushEnabledMsg'), type: 'success', plain: true })
+    } else {
+      const reg = await navigator.serviceWorker.getRegistration()
+      const sub = reg?.pushManager ? await reg.pushManager.getSubscription() : null
+      const ep = sub?.endpoint || pushCurrentEndpoint.value
+      if (ep) {
+        await pushUnsubscribe({ endpoint: ep })
+      }
+      if (sub) {
+        await sub.unsubscribe().catch(() => {})
+      }
+      pushCurrentEndpoint.value = ''
+      pushDeviceEnabled.value = false
+      ElMessage({ message: t('pushDisabledMsg'), type: 'success', plain: true })
+    }
+  } catch (e) {
+    pushDeviceEnabled.value = !nextVal
+    ElMessage({ message: e?.message || t('pushToggleErrorMsg'), type: 'error', plain: true })
+  } finally {
+    pushToggleLoading.value = false
+  }
+}
+
+async function handlePushHideContentChange(val) {
+  pushHideLoading.value = true
+  try {
+    const res = await updatePreferences({ pushHideContent: val })
+    const nextVal = res?.pushHideContent ?? val
+    userStore.user.pushHideContent = nextVal
+    pushHideContent.value = nextVal
+    ElMessage({ message: t('saveSuccessMsg'), type: 'success', plain: true })
+  } catch (e) {
+    pushHideContent.value = userStore.user.pushHideContent ?? 0
+  } finally {
+    pushHideLoading.value = false
+  }
+}
+
+async function handlePushTest() {
+  pushTestLoading.value = true
+  try {
+    const res = await pushSendTest({ endpoint: pushCurrentEndpoint.value })
+    if (res?.sent > 0) {
+      ElMessage({ message: t('pushTestSentMsg'), type: 'success', plain: true })
+    } else if (res?.removed > 0) {
+      pushDeviceEnabled.value = false
+      pushCurrentEndpoint.value = ''
+      ElMessage({ message: t('pushTestExpiredMsg'), type: 'warning', plain: true })
+    } else {
+      ElMessage({ message: t('pushTestFailedMsg'), type: 'error', plain: true })
+    }
+  } catch (e) {
+    ElMessage({ message: e?.message || t('pushTestFailedMsg'), type: 'error', plain: true })
+  } finally {
+    pushTestLoading.value = false
+  }
+}
+
 onMounted(() => {
   threadMode.value = userStore.user.threadMode ?? 1
   loadBlockList()
@@ -1111,6 +1310,7 @@ onMounted(() => {
   loadFilterRules()
   if (!labelStore.loaded) labelStore.refreshLabels()
   refreshExportCount()
+  loadPushStatus()
   consumeFilterPrefill()
 })
 
@@ -1121,6 +1321,7 @@ onActivated(() => {
   loadAutoReply()
   loadFilterRules()
   refreshExportCount()
+  loadPushStatus()
   consumeFilterPrefill()
 })
 
@@ -1863,6 +2064,10 @@ function submitPwd() {
 .export-meta {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+.push-blocked-text {
+  color: var(--el-color-warning);
 }
 
 :deep(.pwd-dialog) {

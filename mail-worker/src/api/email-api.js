@@ -87,6 +87,11 @@ app.get('/email/thread/:threadId', async (c) => {
 	return c.json(result.ok(list));
 });
 
+app.get('/email/detail', async (c) => {
+	const data = await emailService.detail(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
 app.get('/email/scheduled', async (c) => {
 	const data = await emailService.scheduledList(c, c.req.query(), userContext.getUserId(c));
 	return c.json(result.ok(data));

@@ -572,7 +572,23 @@ const en = {
     storageFullWarn: 'Storage quota exceeded',
     storageLimitMb: 'Storage (MB)',
     storageLimitHint: '0 = unlimited',
-    tabStorage: 'Storage'
+    tabStorage: 'Storage',
+    notificationsSection: 'Notifications',
+    pushEnableDevice: 'Push on this device',
+    pushDeviceDesc: 'Receive browser notifications when new mail arrives in your inbox',
+    pushUnsupportedDesc: 'Push notifications are not supported in this browser',
+    pushBlockedDesc: 'Notifications are blocked by your browser. Enable them in site settings and reload.',
+    pushHideContentLabel: 'Hide content',
+    pushHideContentDesc: 'Show only "New email" without sender or subject',
+    pushTestLabel: 'Test notification',
+    pushSendTestBtn: 'Send test',
+    pushEnabledMsg: 'Push notifications enabled on this device',
+    pushDisabledMsg: 'Push notifications disabled on this device',
+    pushPermissionDeniedMsg: 'Notification permission was denied by the browser',
+    pushToggleErrorMsg: 'Failed to update push notification setting',
+    pushTestSentMsg: 'Test notification sent',
+    pushTestExpiredMsg: 'Push subscription expired and was removed. Please enable it again.',
+    pushTestFailedMsg: 'Failed to send test notification'
 }
 
 export default en

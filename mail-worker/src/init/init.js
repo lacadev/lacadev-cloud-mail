@@ -51,8 +51,35 @@ const dbInit = {
 		await this.v3_6DB(c);
 		await this.v3_7DB(c);
 		await this.v3_8DB(c);
+		await this.v3_9DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v3_9DB(c) {
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS push_subscription (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL,
+				endpoint TEXT NOT NULL UNIQUE,
+				p256dh TEXT NOT NULL,
+				auth TEXT NOT NULL,
+				ua TEXT NOT NULL DEFAULT '',
+				create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+			)
+		`).run();
+
+		await c.env.db.prepare(
+			`CREATE INDEX IF NOT EXISTS idx_push_subscription_user ON push_subscription(user_id)`
+		).run();
+
+		try {
+			await c.env.db.prepare(
+				`ALTER TABLE user ADD COLUMN push_hide_content INTEGER NOT NULL DEFAULT 0;`
+			).run();
+		} catch (e) {
+			console.warn(`跳过字段：${e.message}`);
+		}
 	},
 
 	async v3_8DB(c) {

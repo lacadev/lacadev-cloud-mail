@@ -104,6 +104,11 @@ const zh = {
 	emptyFilterRuleAction: '请至少选择一个执行动作',
 	filterRuleNotFound: '过滤规则不存在',
 	storageQuotaExceeded: '邮箱存储空间已满',
+	pushNotConfigured: '服务器尚未配置推送通知',
+	pushInvalidSubscription: '无效的推送订阅信息',
+	pushNoSubscription: '当前设备尚未开启推送通知',
+	pushTestTitle: '测试通知',
+	pushTestBody: '推送通知已在当前设备上正常工作。',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",

@@ -88,6 +88,10 @@ export function emailThread(threadId) {
     return http.get('/email/thread/' + threadId);
 }
 
+export function emailDetail(emailId) {
+    return http.get('/email/detail', { params: { emailId } });
+}
+
 export function emailScheduledList(emailId, size) {
     return http.get('/email/scheduled', { params: { emailId, size } });
 }

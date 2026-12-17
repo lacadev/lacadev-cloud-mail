@@ -32,6 +32,7 @@ import autoReplyService from './auto-reply-service';
 import labelService from './label-service';
 import filterRuleService from './filter-rule-service';
 import storageService, { calcEmailBytes } from './storage-service';
+import pushService from './push-service';
 import { v4 as uuidv4 } from 'uuid';
 
 function toUtcSqlTimestamp(ms = Date.now()) {
@@ -1365,6 +1366,26 @@ const emailService = {
 								console.error('On-site auto-reply failed:', autoReplyErr);
 							}
 						}
+
+						if (
+							emailRow.folder === emailConst.folder.INBOX &&
+							emailRow.isDel === isDel.NORMAL &&
+							Number(emailRow.unread) === emailConst.unread.UNREAD
+						) {
+							const pushPromise = pushService.notifyNewEmail(c, recipientUser, emailRow).catch(pushErr => {
+								console.error('On-site Web Push notification failed:', pushErr);
+							});
+							let scheduled = false;
+							try {
+								if (c?.executionCtx && typeof c.executionCtx.waitUntil === 'function') {
+									c.executionCtx.waitUntil(pushPromise);
+									scheduled = true;
+								}
+							} catch (_) {}
+							if (!scheduled) {
+								await pushPromise;
+							}
+						}
 					}
 				}
 			}
@@ -2508,6 +2529,30 @@ const emailService = {
 			daySendTotal = Number(daySendTotal) + allRecipients.length;
 			await c.env.kv.put(kvConst.SEND_DAY_COUNT + dateStr, JSON.stringify(daySendTotal), { expirationTtl: 60 * 60 * 24 });
 		}
+	},
+
+	async detail(c, params, userId) {
+		const emailId = Number(params?.emailId || 0);
+		if (!Number.isInteger(emailId) || emailId <= 0) {
+			throw new BizError(t('emailNotExist'), 404);
+		}
+		const row = await orm(c)
+			.select({
+				...email,
+				starId: star.starId
+			})
+			.from(email)
+			.leftJoin(star, and(eq(star.emailId, email.emailId), eq(star.userId, userId)))
+			.where(and(eq(email.emailId, emailId), eq(email.userId, userId)))
+			.get();
+
+		if (!row) {
+			throw new BizError(t('emailNotExist'), 404);
+		}
+		row.isStar = row.starId ? 1 : 0;
+		const list = [row];
+		await this.emailAddAtt(c, list);
+		return list[0];
 	}
 };
 

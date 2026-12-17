@@ -88,6 +88,7 @@
 import router from "@/router";
 import hanburger from '@/components/hamburger/index.vue'
 import {logout} from "@/request/login.js";
+import {pushUnsubscribe} from "@/request/push.js";
 import {Icon} from "@iconify/vue";
 import {useUiStore} from "@/store/ui.js";
 import {useUserStore} from "@/store/user.js";
@@ -252,14 +253,30 @@ function changeAside() {
   uiStore.asideShow = !uiStore.asideShow
 }
 
-function clickLogout() {
+async function cleanupDevicePushOnLogout() {
+  try {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+    const reg = await navigator.serviceWorker.getRegistration()
+    if (!reg?.pushManager) return
+    const sub = await reg.pushManager.getSubscription()
+    if (!sub) return
+    if (sub.endpoint) {
+      await pushUnsubscribe({ endpoint: sub.endpoint }, { noMsg: true }).catch(() => {})
+    }
+    await sub.unsubscribe().catch(() => {})
+  } catch (_) {}
+}
+
+async function clickLogout() {
   logoutLoading.value = true
-  logout().then(() => {
+  try {
+    await cleanupDevicePushOnLogout()
+    await logout()
     localStorage.removeItem("token")
     router.replace('/login')
-  }).finally(() => {
+  } finally {
     logoutLoading.value = false
-  })
+  }
 }
 
 function formatName(email) {

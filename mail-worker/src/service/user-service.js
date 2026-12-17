@@ -46,6 +46,7 @@ const userService = {
 		user.role = roleRow;
 		user.type = userRow.type;
 		user.threadMode = userRow.threadMode ?? 1;
+		user.pushHideContent = userRow.pushHideContent ?? 0;
 		user.storageUsed = Number(userRow.storageUsed || 0);
 		user.storageLimit = Number(roleRow?.storageLimit || 0);
 		user.autoReply = {
@@ -82,12 +83,16 @@ const userService = {
 		if (params?.threadMode !== undefined) {
 			updateData.threadMode = Number(params.threadMode) ? 1 : 0;
 		}
+		if (params?.pushHideContent !== undefined) {
+			updateData.pushHideContent = Number(params.pushHideContent) ? 1 : 0;
+		}
 		if (Object.keys(updateData).length > 0) {
 			await orm(c).update(user).set(updateData).where(eq(user.userId, userId)).run();
 		}
 		const row = await this.selectById(c, userId);
 		return {
-			threadMode: row?.threadMode ?? 1
+			threadMode: row?.threadMode ?? 1,
+			pushHideContent: row?.pushHideContent ?? 0
 		};
 	},
 

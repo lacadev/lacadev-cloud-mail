@@ -104,6 +104,11 @@ const en = {
 	emptyFilterRuleAction: 'Please select at least one action',
 	filterRuleNotFound: 'Filter rule not found',
 	storageQuotaExceeded: 'Mailbox storage quota exceeded',
+	pushNotConfigured: 'Push notifications are not configured on this server',
+	pushInvalidSubscription: 'Invalid push subscription',
+	pushNoSubscription: 'No active push subscription found on this device',
+	pushTestTitle: 'Test notification',
+	pushTestBody: 'Push notifications are working on this device.',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send Email",

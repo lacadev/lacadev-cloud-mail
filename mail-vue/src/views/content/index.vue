@@ -7,6 +7,7 @@
         </button>
       </el-tooltip>
 
+      <template v-if="hasEmail">
       <template v-if="isTrash">
         <el-tooltip :content="$t('restore')" placement="bottom" :show-after="300">
           <button type="button" class="icon-btn" :aria-label="$t('restore')" @click="handleRestore">
@@ -108,10 +109,14 @@
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      </template>
     </div>
     <div></div>
     <el-scrollbar class="scrollbar">
-      <div class="container">
+      <div v-if="loadingDetail" class="reader-loading">
+        <loading />
+      </div>
+      <div v-else-if="hasEmail" class="container">
         <div class="email-title-row">
           <div class="email-title">{{ email.subject }}</div>
           <span v-if="threadMessages.length > 1" class="thread-pill">
@@ -290,10 +295,11 @@
 </template>
 <script setup>
 import ShadowHtml from '@/components/shadow-html/index.vue'
+import loading from '@/components/loading/index.vue'
 import {reactive, ref, watch, computed, onMounted, onUnmounted} from "vue";
-import {useRouter} from 'vue-router'
+import {useRouter, useRoute} from 'vue-router'
 import {ElMessage, ElMessageBox} from 'element-plus'
-import {emailDelete, emailRead, emailRestore, emailPermanentDelete, emailMarkSpam, emailMarkNotSpam, emailThread, emailCancelScheduled} from "@/request/email.js";
+import {emailDelete, emailRead, emailRestore, emailPermanentDelete, emailMarkSpam, emailMarkNotSpam, emailThread, emailCancelScheduled, emailDetail} from "@/request/email.js";
 import {Icon} from "@iconify/vue";
 import {useEmailStore} from "@/store/email.js";
 import {useAccountStore} from "@/store/account.js";
@@ -321,7 +327,13 @@ const userStore = useUserStore();
 const emailStore = useEmailStore();
 const labelStore = useLabelStore();
 const router = useRouter()
+const route = useRoute()
+if (!emailStore.contentData.email || typeof emailStore.contentData.email !== 'object') {
+  emailStore.contentData.email = {}
+}
 const email = emailStore.contentData.email
+const loadingDetail = ref(false)
+const hasEmail = computed(() => Boolean(email?.emailId))
 const showPreview = ref(false)
 const srcList = reactive([])
 const threadMessages = ref([])
@@ -332,6 +344,7 @@ const isSpam = computed(() => Boolean(emailStore.contentData.isSpam))
 const isScheduled = computed(() => Boolean(emailStore.contentData.isScheduled))
 const shouldExpandThread = computed(() => Boolean(emailStore.contentData.expandThread) || threadMessages.value.length > 1)
 const affectedThreadIds = computed(() => {
+  if (!email?.emailId) return [];
   if (threadMessages.value.length > 1) {
     return [...new Set([email.emailId, ...threadMessages.value.map(m => m.emailId)])];
   }
@@ -341,12 +354,12 @@ const activeEmail = computed(() => {
   if (threadMessages.value.length > 0) {
     return threadMessages.value[threadMessages.value.length - 1];
   }
-  return email;
+  return email || {};
 })
 
 const readerLabels = ref(Array.isArray(email?.labels) ? [...email.labels] : [])
 
-const readerTargetEmails = computed(() => [{ emailId: email.emailId, labels: readerLabels.value }])
+const readerTargetEmails = computed(() => email?.emailId ? [{ emailId: email.emailId, labels: readerLabels.value }] : [])
 
 function syncLabelsFromThread(list) {
   const byId = new Map()
@@ -415,7 +428,46 @@ watch(() => accountStore.currentAccountId, () => {
   handleBack()
 })
 
-onMounted(async () => {
+async function loadCurrentEmail() {
+  const queryEmailId = Number(route.query?.emailId || 0);
+  if (queryEmailId > 0 && Number(email?.emailId || 0) !== queryEmailId) {
+    loadingDetail.value = true;
+    try {
+      const fetched = await emailDetail(queryEmailId);
+      if (fetched && fetched.emailId) {
+        Object.keys(email).forEach(k => { delete email[k]; });
+        Object.assign(email, fetched);
+        emailStore.contentData.delType = 'logic';
+        emailStore.contentData.showUnread = true;
+        emailStore.contentData.showStar = true;
+        emailStore.contentData.showReply = true;
+        emailStore.contentData.showSpam = true;
+        emailStore.contentData.isTrash = Number(fetched.isDel) === 1;
+        emailStore.contentData.isSpam = fetched.folder === 'spam';
+        emailStore.contentData.isScheduled = Number(fetched.status) === 9;
+        emailStore.contentData.expandThread = (userStore.user.threadMode ?? 1) !== 0;
+        readerLabels.value = Array.isArray(fetched.labels) ? [...fetched.labels] : [];
+      } else {
+        router.replace('/inbox');
+        return;
+      }
+    } catch (e) {
+      console.error(e);
+      router.replace('/inbox');
+      return;
+    } finally {
+      loadingDetail.value = false;
+    }
+  }
+
+  if (!email?.emailId) {
+    router.replace('/inbox');
+    return;
+  }
+
+  threadMessages.value = [];
+  expandedIds.clear();
+
   if (emailStore.contentData.showUnread && email.unread === EmailUnreadEnum.UNREAD) {
     email.unread = EmailUnreadEnum.READ;
     emailRead([email.emailId], Boolean(emailStore.contentData.expandThread));
@@ -450,6 +502,16 @@ onMounted(async () => {
       console.error(e);
     }
   }
+}
+
+watch(() => route.query?.emailId, (newId) => {
+  if (Number(newId || 0) > 0) {
+    loadCurrentEmail();
+  }
+});
+
+onMounted(() => {
+  loadCurrentEmail();
 })
 
 onUnmounted(() => {
@@ -489,11 +551,11 @@ function parseAddresses(json) {
   }
 }
 
-const ccList = computed(() => parseAddresses(activeEmail.value.cc))
-const bccList = computed(() => parseAddresses(activeEmail.value.bcc))
+const ccList = computed(() => parseAddresses(activeEmail.value?.cc))
+const bccList = computed(() => parseAddresses(activeEmail.value?.bcc))
 
 // Chỉ hiện "Trả lời tất cả" khi thư có nhiều hơn một người nhận (To + Cc)
-const canReplyAll = computed(() => parseAddresses(activeEmail.value.recipient).length + ccList.value.length > 1)
+const canReplyAll = computed(() => parseAddresses(activeEmail.value?.recipient).length + ccList.value.length > 1)
 
 function openReply(target = email) {
   uiStore.writerRef.openReply(target)
@@ -988,6 +1050,13 @@ const handleDelete = () => {
 
 .bottom-distance {
   margin-bottom: 30px;
+}
+
+.reader-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
 }
 
 .reader-menu-item {

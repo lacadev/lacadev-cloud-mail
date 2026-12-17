@@ -27,7 +27,34 @@ npx wrangler secret put resend_webhook_secret
 
 Nếu chưa cấu hình `resend_webhook_secret`, endpoint `POST /api/webhooks` sẽ từ chối mọi yêu cầu với HTTP `401`.
 
-### 1.3 Môi trường phát triển cục bộ
+### 1.3 Web Push VAPID secrets (tuỳ chọn — bật thông báo đẩy)
+
+Tính năng thông báo đẩy (Web Push) chỉ hiện trên giao diện khi cả ba biến mật sau đã được cấu hình. Nếu chưa đặt, khối **Thông báo** trong trang Cài đặt sẽ tự ẩn.
+
+Tạo cặp khoá P-256 VAPID mới (định dạng base64url chuẩn Web Push) bằng Node.js (dùng sẵn WebCrypto, không cần cài package):
+
+```bash
+node -e "
+(async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const pub = Buffer.from(await crypto.subtle.exportKey('raw', kp.publicKey)).toString('base64url');
+  const priv = (await crypto.subtle.exportKey('jwk', kp.privateKey)).d;
+  console.log('vapid_public_key =', pub);
+  console.log('vapid_private_key =', priv);
+})();
+"
+```
+
+Sau đó lưu cả ba secret vào Cloudflare Workers (không đưa khoá vào code hay `wrangler.toml`):
+
+```bash
+cd mail-worker
+npx wrangler secret put vapid_public_key
+npx wrangler secret put vapid_private_key
+npx wrangler secret put vapid_subject    # ví dụ: mailto:admin@yourdomain.com
+```
+
+### 1.4 Môi trường phát triển cục bộ
 
 `mail-worker/wrangler-dev.toml` chứa khoá `jwt_secret` dành riêng cho phát triển cục bộ (`pnpm dev`) và chạy test Vitest, **không** dùng cho production.
 
@@ -118,6 +145,8 @@ Kết quả trả về `success` (HTTP `200`). Endpoint này **idempotent** (ch�
 | `v3_2DB` | Tạo bảng `rate_limit` (bộ đếm giới hạn tần suất nguyên tử trên D1 cho đăng nhập, đăng ký, gửi thư và giới hạn tự trả lời 50 thư/ngày). |
 | `v3_3DB` | Thêm `email.del_time`, `email.folder`, `email.thread_id`, `setting.block_action`, `user.thread_mode`; tạo bảng `user_block` và các index; backfill `thread_id = email_id` khi `NULL`; tạo bảng ảo FTS5 `email_fts`, triggers đồng bộ và chạy `rebuild` chỉ mục tìm kiếm. |
 | `v3_4DB` | Thêm `account.signature`, các cột tự trả lời khi vắng mặt trên `user` (`auto_reply_*`), `email.send_at` và index `idx_email_scheduled_send_at`. |
+| `v3_8DB` | Thêm `role.storage_limit` (MB), `user.storage_used` (byte) và tính sẵn dung lượng cho toàn bộ thư hiện có. |
+| `v3_9DB` | Tạo bảng `push_subscription` (lưu endpoint Web Push theo user) và thêm cột `user.push_hide_content` (tuỳ chọn ẩn nội dung thông báo). |
 
 ### Bước 3: Kiểm tra sau nâng cấp
 

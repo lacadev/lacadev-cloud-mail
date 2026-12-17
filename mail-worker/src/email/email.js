@@ -15,6 +15,7 @@ import userBlockService from '../service/user-block-service';
 import autoReplyService from '../service/auto-reply-service';
 import filterRuleService from '../service/filter-rule-service';
 import storageService, { calcEmailBytes } from '../service/storage-service';
+import pushService from '../service/push-service';
 import { t } from '../i18n/i18n';
 
 export async function email(message, env, ctx) {
@@ -229,6 +230,17 @@ export async function email(message, env, ctx) {
 					);
 				} catch (autoReplyErr) {
 					console.error('Auto-reply failed:', autoReplyErr);
+				}
+
+				if (Number(emailRow.unread) === emailConst.unread.UNREAD) {
+					const pushPromise = pushService.notifyNewEmail({ env }, userRow, emailRow).catch(pushErr => {
+						console.error('Web Push notification failed:', pushErr);
+					});
+					if (ctx && typeof ctx.waitUntil === 'function') {
+						ctx.waitUntil(pushPromise);
+					} else {
+						await pushPromise;
+					}
 				}
 			}
 		}
