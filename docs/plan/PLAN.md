@@ -449,6 +449,184 @@ như các phase trước. Migration tiếp theo là `v3_7DB`, `v3_8DB`, `v3_9DB`
 
 ---
 
+## Phase 11 — Bảo mật tài khoản, tiện ích kiểu Gmail, giao diện đa thiết bị và webapp di động
+
+Phase này gộp nhiều mảng, **làm một lượt** rồi mới báo review. Trong lúc làm, sau mỗi mục lớn (11.1 → 11.8) thêm một dòng ngắn vào cuối `docs/plan/STATUS.md` dạng `PHASE 11 PROGRESS: xong 11.x (tóm tắt)`, **không dừng chờ**. Xong hết mới ghi `## PHASE 11 READY FOR REVIEW`.
+
+Mọi luật ở mục 0 vẫn áp dụng: không cài package, không xoá file, không commit, i18n đủ en/vi/zh, migration chạy lại được nhiều lần.
+
+Migration của phase này: **`v3_10DB`** (một method, gọi sau `v3_9DB` trong `init()`). Thêm cột nào thì thêm luôn vào entity Drizzle.
+
+### 11.1 Xác thực 2 lớp (TOTP) và mã khôi phục
+
+**Backend**
+- Tự viết TOTP chuẩn RFC 6238 bằng `crypto.subtle` (HMAC-SHA1, 6 số, chu kỳ 30 giây, chấp nhận lệch ±1 chu kỳ). Mã base32 tự viết. File gợi ý: `mail-worker/src/utils/totp.js`.
+- Cột mới trên `user`: `totp_secret` (TEXT, mã hoá AES-GCM bằng khoá dẫn xuất từ `jwt_secret` qua HKDF; không lưu bản rõ), `totp_enabled` (INTEGER 0/1), `totp_last_step` (INTEGER, chặn dùng lại cùng một mã), `recovery_codes` (TEXT JSON, mỗi mã lưu dạng hash SHA-256, dùng xong thì xoá khỏi danh sách).
+- API (đều cần đăng nhập, trừ bước xác minh khi login):
+  - `POST /my/2fa/setup`: tạo secret tạm (lưu KV 10 phút), trả `secret` base32 và `otpauthUrl` (`otpauth://totp/<tên site>:<email>?secret=...&issuer=<tên site>`).
+  - `POST /my/2fa/enable {code, password}`: kiểm mật khẩu + mã, bật 2FA, trả về **10 mã khôi phục** (8 ký tự, chỉ hiện một lần).
+  - `POST /my/2fa/disable {password, code}`: tắt 2FA, cần mật khẩu và mã TOTP hoặc mã khôi phục.
+  - `POST /my/2fa/recovery-codes {password, code}`: tạo lại bộ mã mới (bộ cũ mất hiệu lực).
+- **Luồng đăng nhập:** đúng mật khẩu mà user có 2FA thì **không** trả token, mà trả `{ require2fa: true, ticket }` (ticket ngẫu nhiên lưu KV 5 phút, gắn userId). `POST /login/2fa {ticket, code}` nhận mã TOTP hoặc mã khôi phục, đúng thì cấp token như login bình thường. Sai quá 5 lần/ticket hoặc 10 lần/15 phút/user thì khoá tạm, dùng bảng `rate_limit` đang có.
+- Đăng nhập OAuth (nếu có) cũng phải qua bước 2FA khi user đã bật.
+- Admin: trong trang **Người dùng** có thao tác "Tắt xác thực 2 lớp" cho user khác (cần quyền quản lý user), ghi vào nhật ký (11.4).
+
+**Frontend**
+- Trang **Cài đặt** thêm thẻ **Bảo mật** gồm: Đổi mật khẩu (đã có thì chuyển vào đây), Xác thực 2 lớp, Phiên đăng nhập (11.2).
+- Bật 2FA: hộp thoại 3 bước — (1) hiện mã bí mật dạng nhóm 4 ký tự có nút sao chép và nút **"Mở bằng ứng dụng xác thực"** (link `otpauth://`, trên điện thoại mở thẳng Google Authenticator/Authy...); (2) nhập mã 6 số để xác nhận; (3) hiện 10 mã khôi phục, có nút Sao chép và Tải xuống `.txt`, phải tick "Tôi đã lưu" mới đóng được.
+- **Không có mã QR** vì cần package (xem "Cần duyệt" bên dưới). Nếu chủ dự án duyệt package QR thì thêm QR ở bước (1).
+- Trang đăng nhập: khi nhận `require2fa`, chuyển sang ô nhập 6 số (`inputmode="numeric"`, `autocomplete="one-time-code"`), có link "Dùng mã khôi phục".
+
+### 11.2 Phiên đăng nhập và đổi mật khẩu
+
+- KV `auth-uid:<userId>` hiện lưu `tokens` là mảng chuỗi. Đổi phần tử thành object `{ token, createTime, lastActive, ua, ip, country }` (`country` lấy từ `c.req.raw.cf?.country`). **Phải đọc được cả dữ liệu cũ dạng chuỗi** (coi như phiên không rõ thiết bị), không bắt mọi người đăng nhập lại khi nâng cấp. Sửa mọi chỗ đang dùng `authInfo.tokens.includes(token)` / `findIndex`.
+- `lastActive` chỉ ghi lại KV khi đã cách lần trước ≥ 10 phút (tránh ghi KV mỗi request).
+- Giới hạn 10 phiên giữ nguyên (bỏ phiên cũ nhất).
+- API: `GET /my/sessions` (đánh dấu phiên hiện tại; **không trả token đầy đủ**, chỉ trả id rút gọn là hash), `DELETE /my/sessions/:id`, `POST /my/sessions/revoke-others`.
+- Đổi mật khẩu: bắt buộc nhập mật khẩu hiện tại; xong thì huỷ mọi phiên khác, giữ phiên hiện tại. Admin đặt lại mật khẩu cho user thì huỷ hết phiên của user đó.
+- Giao diện (thẻ Bảo mật): danh sách phiên với tên trình duyệt + hệ điều hành (tự phân tích UA, không dùng package), quốc gia, IP, "Hoạt động lần cuối"; nút "Đăng xuất" từng phiên và "Đăng xuất khỏi mọi thiết bị khác".
+
+### 11.3 Cảnh báo đăng nhập lạ và nhật ký hoạt động
+
+- **Cảnh báo:** khi đăng nhập thành công từ tổ hợp (trình duyệt + hệ điều hành + quốc gia) chưa gặp trong 90 ngày (lưu danh sách rút gọn trong KV theo user), thì: gửi thông báo đẩy tới các thiết bị khác của user (dùng `push-service`, nội dung "Có đăng nhập mới từ <thiết bị>, <quốc gia>"), và hiện banner trong thẻ Bảo mật cho tới khi user bấm "Đúng là tôi". Không gửi email.
+- **Nhật ký:** bảng mới `audit_log` (`log_id`, `user_id` người bị tác động, `actor_id` người làm, `action`, `target`, `detail` JSON ngắn, `ip`, `ua`, `create_time`; index theo `create_time` và `user_id`).
+  - Ghi các sự kiện: đăng nhập thành công/thất bại, bật/tắt 2FA, dùng mã khôi phục, đổi mật khẩu, huỷ phiên, xoá vĩnh viễn thư, xuất mbox, admin sửa user/vai trò/quyền/cài đặt hệ thống, admin tắt 2FA hoặc đặt lại mật khẩu cho user.
+  - **Không** ghi nội dung thư, mật khẩu, mã TOTP hay token vào `detail`.
+  - Cron hằng ngày xoá log cũ hơn 90 ngày (theo lô, như `purgeExpiredTrash`).
+  - Trang admin mới **Nhật ký** (quyền mới `audit:view`, chỉ admin mặc định có): lọc theo user, loại hành động, khoảng ngày; phân trang; trên điện thoại hiển thị dạng thẻ.
+  - User thường xem được nhật ký của chính mình (chỉ các sự kiện bảo mật) trong thẻ Bảo mật.
+
+### 11.4 Soạn thư: hoàn tác gửi, nháp trên server, danh bạ, mẫu trả lời nhanh
+
+**Hoàn tác gửi**
+- Cài đặt cá nhân "Thời gian hoàn tác gửi": Tắt / 5 / 10 / 20 / 30 giây (mặc định 10).
+- Khi gửi: server lưu thư theo đúng đường "hẹn giờ" đang có với `send_at = now + N giây` và đánh dấu là gửi có hoàn tác; rồi `ctx.waitUntil` chờ N giây và gọi **cùng bước claim nguyên tử** mà `processScheduledEmails` đang dùng để gửi. Cron 5 phút là đường dự phòng nếu worker bị dừng giữa chừng. **Không được gửi trùng.**
+- Frontend hiện toast "Đã gửi · **Hoàn tác**" đếm ngược. Bấm Hoàn tác → `POST /email/cancel-scheduled` (đang có) → mở lại khung soạn với đầy đủ người nhận, nội dung, đính kèm.
+- Thư hoàn tác-gửi không hiện trong mục **Đã hẹn giờ**.
+
+**Nháp lưu trên server**
+- Bảng mới `draft` (`draft_id`, `user_id`, `account_id`, `to_json`, `cc_json`, `bcc_json`, `subject`, `content`, `reply_email_id`, `forward_email_id`, `attachments_json`, `create_time`, `update_time`).
+- Đính kèm của nháp lưu R2 dưới tiền tố riêng `draft-att/<userId>/...` (**không** nằm dưới `attachments/` để bước dọn file mồ côi không xoá nhầm); xoá nháp hoặc gửi đi thì dọn file của nháp. Tính vào dung lượng user.
+- Tự lưu khi đang soạn (debounce 2 giây và khi đóng khung soạn), hiện "Đã lưu lúc HH:mm" / "Đang lưu…" / "Lưu thất bại, thử lại".
+- Mục **Nháp** đọc từ server, mở trên máy khác vẫn thấy. Hai máy cùng sửa một nháp: lưu sau thắng, máy kia thấy cảnh báo "Nháp đã được sửa ở nơi khác" khi lưu.
+- **Chuyển nháp cũ:** lần đầu mở app sau nâng cấp, đẩy các nháp đang nằm trong IndexedDB (`mail-vue/src/db/db.js`) lên server; chỉ xoá bản local sau khi server xác nhận.
+- Gửi thư thành công thì xoá nháp tương ứng.
+
+**Danh bạ**
+- Bảng mới `contact` (`contact_id`, `user_id`, `email`, `name`, `note`, `use_count`, `last_used`, `create_time`; unique `(user_id, email)`).
+- Gửi thư thì tự thêm/cập nhật người nhận vào danh bạ (`use_count`, `last_used`); có cài đặt tắt tự thêm.
+- Trang **Danh bạ** (menu trái): tìm kiếm, thêm, sửa, xoá, chọn nhiều; nhập/xuất **CSV** (cột `name,email,note`) và xuất **vCard** (`.vcf`). Giới hạn 5.000 liên hệ/user.
+- Ô người nhận khi soạn: gõ 1 ký tự là gợi ý từ danh bạ (ưu tiên `use_count`, `last_used`), điều hướng được bằng phím ↑ ↓ Enter, trên điện thoại chạm để chọn. Thay hộp thoại "Liên hệ gần đây" hiện tại bằng bộ chọn từ danh bạ. Chuyển "Liên hệ gần đây" đang lưu ở trình duyệt vào danh bạ một lần.
+
+**Mẫu trả lời nhanh**
+- Bảng mới `reply_template` (`template_id`, `user_id`, `name`, `content`, `sort`, `create_time`, `update_time`). Tối đa 50 mẫu/user, mỗi mẫu ≤ 100 KB, lọc HTML ở server bằng cùng bộ lọc của chữ ký.
+- Quản lý trong Cài đặt (thêm/sửa/xoá/sắp xếp), soạn bằng trình soạn đang dùng cho chữ ký.
+- Khung soạn thư có nút **Mẫu** trên thanh công cụ: chọn mẫu thì chèn vào vị trí con trỏ (không thay cả nội dung).
+
+### 11.5 Hộp thư: lưu trữ, tạm ẩn, phím tắt
+
+**Lưu trữ (Archive)**
+- Thêm thư mục `archive` (dùng cột `folder` sẵn có). Menu trái thêm **Lưu trữ**.
+- Thao tác Lưu trữ ở dòng thư, khung đọc và thao tác hàng loạt; áp dụng cả hội thoại như Spam/Xoá. Có "Chuyển vào Hộp thư" để đưa lại.
+- Thư mới thuộc một hội thoại đã lưu trữ vẫn vào Hộp thư như bình thường.
+- Tìm kiếm có bao gồm Lưu trữ. Quy tắc lọc thêm hành động "Bỏ qua Hộp thư (lưu trữ)". Thông báo đẩy không gửi cho thư bị quy tắc lưu trữ.
+- Xuất mbox chọn được thư mục Lưu trữ.
+
+**Tạm ẩn (Snooze)**
+- Cột mới `email.snooze_until` (INTEGER ms, NULL = không tạm ẩn) và `email.snooze_returned_at`.
+- Chọn: Chiều nay (18:00), Tối nay (20:00), Ngày mai (08:00), Cuối tuần (Thứ Bảy 08:00), Tuần sau (Thứ Hai 08:00), hoặc chọn ngày giờ. Giờ tính theo múi giờ của trình duyệt, lưu UTC.
+- Thư đang tạm ẩn không hiện ở Hộp thư; có mục **Tạm ẩn** ở menu trái, hiện giờ quay lại.
+- Cron 5 phút: thư đến hạn thì xoá `snooze_until`, đặt `snooze_returned_at = now`, đánh dấu chưa đọc, gửi thông báo đẩy.
+- Vì danh sách đang phân trang theo `email_id`, **không đổi thứ tự sắp xếp**. Thay vào đó Hộp thư hiện nhóm **"Nhắc lại"** ở đầu trang 1 (tối đa 50 thư, có `snooze_returned_at` trong 7 ngày và chưa xử lý), thư đó không lặp lại trong danh sách bên dưới. Đọc, lưu trữ hoặc xoá thì thư rời nhóm.
+
+**Phím tắt** (chỉ trên máy có bàn phím; tắt khi con trỏ đang ở ô nhập hoặc trình soạn)
+- `c` soạn thư, `/` tìm kiếm, `j`/`k` thư sau/trước, `Enter` hoặc `o` mở, `u` quay lại danh sách, `r` trả lời, `a` trả lời tất cả, `f` chuyển tiếp, `e` lưu trữ, `#` xoá, `!` spam, `s` gắn sao, `x` chọn, `Shift+i` / `Shift+u` đánh dấu đã đọc/chưa đọc, `b` tạm ẩn, `l` gắn nhãn, `?` mở bảng phím tắt.
+- Cài đặt bật/tắt phím tắt (mặc định bật). Bảng phím tắt là dialog liệt kê theo nhóm, đủ 3 ngôn ngữ.
+
+### 11.6 Giao diện đa thiết bị (PC, laptop, tablet, mobile)
+
+**Mốc màn hình** — gom các `@media` đang rải rác (767, 991, 1024, 640, 440, 540, 480, 500, 560, 1620, 1023...) về 4 mốc dùng chung, khai báo một chỗ trong `style.css` (comment rõ):
+- Mobile `< 768px`, Tablet `768–1023px`, Laptop `1024–1439px`, PC `≥ 1440px`.
+
+**Yêu cầu theo thiết bị**
+- **Mobile:** menu trái thành ngăn kéo trượt; danh sách → bấm vào → trang đọc thư (có nút quay lại, vuốt từ mép trái để quay lại nếu làm được không cần package); khung soạn thư toàn màn hình; mọi dialog `≤ 767px` toàn màn hình hoặc bottom sheet; bảng (Người dùng, Vai trò, Mã mời, Nhật ký, Danh bạ) chuyển thành danh sách thẻ; thanh công cụ khung đọc gom nút phụ vào menu ⋯ để không tràn.
+- **Tablet:** dọc như mobile nhưng thoáng hơn; ngang dùng menu trái thu gọn (chỉ icon, có tooltip).
+- **Laptop/PC:** menu đầy đủ; nội dung có độ rộng tối đa hợp lý để dòng thư không quá dài trên màn 1920px+.
+- **Chạm:** `@media (pointer: coarse)` vùng chạm tối thiểu 44×44px; thao tác đang chỉ hiện khi hover (sao, xoá trên dòng thư...) phải có cách khác trên cảm ứng (chọn dòng rồi dùng thanh thao tác, hoặc nhấn giữ để chọn).
+- **iOS:** ô nhập cỡ chữ ≥ 16px để Safari không tự phóng to; dùng `100dvh` thay `100vh`; chừa `env(safe-area-inset-*)` cho tai thỏ và thanh home khi chạy dạng app.
+- **Làm mới:** chế độ app không có nút tải lại của trình duyệt, nên danh sách thư phải có kéo-xuống-để-làm-mới trên cảm ứng (tự viết, không package) và nút làm mới hiện rõ.
+- Xoay ngang điện thoại không vỡ bố cục.
+
+**Làm đẹp, gọn**
+- Thống nhất thanh công cụ, khoảng cách, cỡ chữ giữa các trang; trạng thái rỗng (Hộp thư trống, chưa có nhãn, chưa có danh bạ...) có icon + một câu + nút hành động chính; danh sách thư dùng khung chờ (skeleton) khi tải thay vì spinner giữa màn; số thư chưa đọc trên menu.
+- Dark mode đồng bộ ở mọi màn mới (Bảo mật, Danh bạ, Nhật ký, Tạm ẩn, Lưu trữ, dialog 2FA).
+- Giữ đúng phong cách mục 0 (zinc đơn sắc, phẳng, viền 1px, không gradient).
+
+**Nghiệm thu giao diện:** mỗi màn chính (đăng nhập, Hộp thư, đọc thư, soạn thư, Cài đặt các thẻ, Danh bạ, Nhật ký, Người dùng, Vai trò, Cài đặt hệ thống) **không cuộn ngang và không chữ bị cắt** ở các bề rộng **360, 390, 768, 820, 1024, 1280, 1440, 1920**, cả sáng và tối, cả en và vi; 0 lỗi console. Ghi lại vào STATUS.md đã kiểm những bề rộng nào.
+
+### 11.7 Webapp trên điện thoại (PWA) và thông báo trên điện thoại
+
+**Cài được như app**
+- Manifest (`vite.config.js` → `VitePWA.manifest`): `id: '/'`, `start_url: '/inbox'`, `scope: '/'`, `display: 'standalone'`, `orientation: 'any'`, `background_color`/`theme_color` lấy theo token sáng, `description`, `lang`, `categories: ['productivity']`, `shortcuts` (Soạn thư → `/inbox?compose=1`, Hộp thư → `/inbox`).
+- Icon: hiện chỉ có `mail-pwa.png` 192px. Tạo bộ icon mới đơn sắc theo phong cách dự án: nguồn SVG `mail-vue/public/icons/icon.svg`, xuất PNG **192, 512, 512 maskable** (chừa vùng an toàn 80%) và **apple-touch-icon 180**. Chuyển SVG sang PNG bằng công cụ có sẵn trên máy (`sips`/`qlmanage` của macOS hoặc Chrome headless), **không cài package**. Giữ `mail-pwa.png` cũ (không xoá).
+- `index.html`: `apple-touch-icon`, `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style` (`default`), `apple-mobile-web-app-title`, `mobile-web-app-capable`, `viewport` thêm `viewport-fit=cover`; `theme-color` theo sáng/tối (đã có script, giữ đồng bộ).
+- Service worker: thêm trang **offline** tối giản (một file HTML tĩnh trong `public/`, đủ 3 ngôn ngữ theo `navigator.language`, nút "Thử lại") làm fallback khi mất mạng; **không** cache API hay nội dung thư. Có phiên bản mới thì hiện thông báo "Đã có bản cập nhật · Tải lại" thay vì tự reload giữa lúc đang soạn.
+- **Nút "Cài ứng dụng":**
+  - Chrome/Edge (Android, PC): bắt `beforeinstallprompt`, hiện nút trong Cài đặt và một banner nhỏ có thể tắt (tắt rồi thì 30 ngày sau mới hiện lại).
+  - iPhone/iPad Safari (không có `beforeinstallprompt`): hiện hướng dẫn có hình icon: **Chia sẻ → Thêm vào Màn hình chính**.
+  - Đang chạy dạng app (`display-mode: standalone` hoặc `navigator.standalone`) thì ẩn mọi lời mời cài.
+
+**Thông báo trên điện thoại**
+- Android (Chrome, Edge, Samsung Internet): bật được cả trong trình duyệt lẫn khi đã cài.
+- iPhone/iPad: chỉ iOS/iPadOS **16.4 trở lên** và **chỉ khi đã cài ra Màn hình chính**. Thẻ **Thông báo** phải nhận ra trường hợp này: nếu là iOS mà chưa cài, thay nút bật bằng hướng dẫn cài; nếu iOS < 16.4 thì nói rõ không hỗ trợ.
+- Xin quyền thông báo chỉ khi user bấm nút (yêu cầu của iOS), không tự hỏi lúc mở app.
+- Bấm thông báo: nếu app đang mở thì focus cửa sổ đó và chuyển tới thư; chưa mở thì mở app tại thư (giữ cách đã làm ở Phase 10).
+- **Huy hiệu số thư chưa đọc** trên icon app: `navigator.setAppBadge(n)` / `clearAppBadge()` ở nơi hỗ trợ; cập nhật khi tải danh sách và khi nhận push (trong service worker).
+- Thông báo có `tag` theo hội thoại để nhiều thư cùng hội thoại không chồng nhiều thông báo.
+
+### 11.8 Tài liệu, sửa lỗi nhỏ còn tồn và test
+
+**Tài liệu** (`README.md` và `docs/deploy.md`, viết tiếng Việt như README hiện tại)
+- **DKIM/DMARC/SPF** để thư không vào Spam: bản ghi cần thêm khi dùng Resend (link <https://resend.com/domains>) và khi dùng Cloudflare; bản ghi DMARC gợi ý bắt đầu `p=none` rồi nâng dần; cách kiểm bằng "Show original" của Gmail.
+- **Sao lưu và khôi phục D1:** `npx wrangler d1 time-travel info cloud-mail-db`, `npx wrangler d1 time-travel restore cloud-mail-db --timestamp=...` (link tài liệu <https://developers.cloudflare.com/d1/reference/time-travel/>), và `npx wrangler d1 export` để tải bản sao lưu về máy; khuyến nghị xuất mbox định kỳ.
+- Hướng dẫn **cài app trên điện thoại** (Android, iPhone) và bật thông báo; ghi rõ giới hạn iOS 16.4+.
+- Hướng dẫn bật 2FA và việc admin tắt 2FA cho user bị mất điện thoại.
+- Bảng migration thêm `v3_10DB`.
+
+**Sửa lỗi còn tồn**
+- Lưu đính kèm có tên tiếng Việt làm wrangler cảnh báo header ngoài ASCII (ghi chú ở Phase 9): đặt `Content-Disposition` theo RFC 5987 (`filename*=UTF-8''...` kèm `filename` ASCII dự phòng) ở mọi chỗ ghi/đọc R2.
+
+**Test (Vitest, `mail-worker/test/phase11-*.spec.js`)**
+- TOTP: đúng vector mẫu RFC 6238 (SHA1), chấp nhận ±1 chu kỳ, từ chối dùng lại cùng mã, mã khôi phục dùng một lần.
+- Login có 2FA không cấp token trước bước 2; ticket hết hạn/sai quá số lần bị khoá.
+- Phiên: dữ liệu KV cũ dạng chuỗi vẫn đăng nhập được; huỷ phiên khác; đổi mật khẩu huỷ phiên khác.
+- Nhật ký: các sự kiện chính được ghi, không chứa mật khẩu/mã/token; user thường không xem được log của người khác.
+- Hoàn tác gửi: huỷ trước hạn thì không gửi; không huỷ thì gửi đúng một lần kể cả khi cron chạy trùng lúc.
+- Nháp: lưu/đọc/xoá, user khác không đọc được; đính kèm nháp không bị bước dọn file mồ côi xoá.
+- Danh bạ: unique theo user, nhập CSV, giới hạn số lượng, cô lập giữa user.
+- Lưu trữ, tạm ẩn (cron trả thư về, nhóm "Nhắc lại"), mẫu trả lời (lọc HTML, giới hạn).
+
+### Cần duyệt
+- **Mã QR cho 2FA:** cần một package tạo QR (gợi ý `uqr` — MIT, không phụ thuộc, rất nhỏ). Plan mặc định **không** cài; dùng mã bí mật + link `otpauth://`. Chủ dự án duyệt thì mới cài và thêm QR.
+
+### Việc chủ dự án phải tự làm sau phase này
+- Chạy `POST /api/init` (migration `v3_10DB`) ở máy và trên bản thật.
+- Thử thật trên điện thoại: cài app (Android + iPhone), bật thông báo, gửi một thư tới mình để kiểm thông báo và huy hiệu.
+
+### Tiêu chí nghiệm thu Claude Code sẽ kiểm
+1. Build và toàn bộ Vitest pass; `/api/init` chạy 2 lần liên tiếp không lỗi.
+2. Bật 2FA bằng mã tính từ secret, đăng xuất, đăng nhập lại phải qua bước mã; mã khôi phục dùng được đúng một lần; admin tắt 2FA cho user được và có log.
+3. Danh sách phiên đúng, huỷ phiên làm token đó hết hiệu lực ngay; token cũ dạng chuỗi trong KV vẫn chạy.
+4. Gửi có hoàn tác: bấm Hoàn tác trong hạn thì người nhận không nhận gì và khung soạn mở lại đủ nội dung; không bấm thì nhận đúng 1 thư.
+5. Nháp soạn ở trình duyệt A hiện ở trình duyệt B; nháp cũ trong IndexedDB được chuyển lên.
+6. Danh bạ tự thêm khi gửi, gợi ý khi gõ, nhập/xuất CSV, xuất vCard mở được.
+7. Lưu trữ / tạm ẩn / nhóm "Nhắc lại" / phím tắt chạy đúng như mô tả.
+8. Chụp các màn chính ở 8 bề rộng × sáng/tối × en/vi: không cuộn ngang, không chữ bị cắt, 0 lỗi console; giả lập iPhone, iPad, Android bằng Playwright.
+9. Chrome báo trang **cài được** (không có lỗi installability), manifest có đủ icon 192/512/maskable; iOS có đủ meta và apple-touch-icon; trang offline hiện khi mất mạng.
+10. Thẻ Thông báo hiển thị đúng hướng dẫn cho iOS chưa cài / iOS cũ.
+
+---
+
 ## Cách phối hợp giữa Antigravity và Claude Code
 
 1. Antigravity làm xong một phase thì **thêm một mục vào cuối** `docs/plan/STATUS.md` theo mẫu dưới, với dòng đầu chính xác là `## PHASE <n> READY FOR REVIEW`.
