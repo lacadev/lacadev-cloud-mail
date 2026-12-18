@@ -9,6 +9,7 @@ import BizError from '../error/biz-error';
 import {t} from '../i18n/i18n'
 import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
+import auditService from './audit-service';
 
 const settingService = {
 
@@ -151,6 +152,14 @@ const settingService = {
 		params.resendTokens = JSON.stringify(resendTokens);
 		await orm(c).update(setting).set({ ...params }).returning().get();
 		await this.refresh(c);
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId: actorId,
+			actorId,
+			action: 'admin_setting_update',
+			target: 'system_setting',
+			detail: { keys: Object.keys(params).slice(0, 15) }
+		});
 	},
 
 	async deleteBackground(c) {
@@ -188,7 +197,7 @@ const settingService = {
 			await r2Service.putObj(c, background, arrayBuffer, {
 				contentType: file.type,
 				cacheControl: `public, max-age=31536000, immutable`,
-				contentDisposition: `inline; filename="${file.name}"`
+				contentDisposition: fileUtils.buildContentDisposition('inline', file.name)
 			});
 
 		}

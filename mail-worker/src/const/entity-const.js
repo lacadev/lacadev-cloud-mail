@@ -58,7 +58,8 @@ export const emailConst = {
 	},
 	folder: {
 		INBOX: 'inbox',
-		SPAM: 'spam'
+		SPAM: 'spam',
+		ARCHIVE: 'archive'
 	}
 }
 

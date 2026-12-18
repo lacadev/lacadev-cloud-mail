@@ -305,6 +305,62 @@ const pushService = {
 		}
 
 		const payload = this.buildNewEmailPayload(userRow, emailRow);
+		if (emailRow.threadId) {
+			payload.tag = `thread-${Number(emailRow.threadId)}`;
+		} else {
+			payload.tag = `email-${Number(emailRow.emailId)}`;
+		}
+		try {
+			const cntRow = await c.env.db
+				.prepare(`SELECT COUNT(*) AS cnt FROM email WHERE user_id = ?1 AND folder = 'inbox' AND is_del = 0 AND type = 0 AND unread = 0 AND (snooze_until IS NULL OR snooze_until <= ?2)`)
+				.bind(userRow.userId, Date.now())
+				.first();
+			payload.unreadCount = Number(cntRow?.cnt || 0);
+		} catch (_) {
+			// Ignore if column not yet migrated
+		}
+		return this.sendToSubscriptions(c, subs, payload, { fetchImpl });
+	},
+
+	async sendSecurityAlert(c, userId, { title, body, device = '', country = '' }, { fetchImpl = fetch } = {}) {
+		if (!this.isConfigured(c) || !userId) {
+			return { sent: 0, removed: 0, failed: 0 };
+		}
+		const subs = await orm(c)
+			.select()
+			.from(pushSubscription)
+			.where(eq(pushSubscription.userId, userId))
+			.all();
+		if (subs.length === 0) {
+			return { sent: 0, removed: 0, failed: 0 };
+		}
+		const payload = {
+			type: 'security-alert',
+			title: String(title || 'New sign-in').slice(0, 100),
+			body: String(body || '').slice(0, 200),
+			device: String(device || '').slice(0, 80),
+			country: String(country || '').slice(0, 20),
+			tag: `security-${userId}`,
+			url: '/settings'
+		};
+		return this.sendToSubscriptions(c, subs, payload, { fetchImpl });
+	},
+
+	async notifySnoozeReturned(c, userRow, emailRow, { fetchImpl = fetch } = {}) {
+		if (!this.isConfigured(c) || !userRow?.userId || !emailRow?.emailId) {
+			return { sent: 0, removed: 0, failed: 0 };
+		}
+		const subs = await orm(c)
+			.select()
+			.from(pushSubscription)
+			.where(eq(pushSubscription.userId, userRow.userId))
+			.all();
+		if (subs.length === 0) {
+			return { sent: 0, removed: 0, failed: 0 };
+		}
+		const payload = this.buildNewEmailPayload(userRow, emailRow);
+		payload.tag = emailRow.threadId ? `thread-${Number(emailRow.threadId)}` : `email-${Number(emailRow.emailId)}`;
+		payload.isReminder = true;
 		return this.sendToSubscriptions(c, subs, payload, { fetchImpl });
 	}
 };

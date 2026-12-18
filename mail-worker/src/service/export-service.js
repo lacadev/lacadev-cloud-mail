@@ -8,6 +8,7 @@ import r2Service from './r2-service';
 import labelService from './label-service';
 import { buildEml, formatMboxrdEntry } from '../utils/mime-builder';
 import { t } from '../i18n/i18n';
+import auditService from './audit-service';
 
 export const MAX_MBOX_PAGE_SIZE = 500;
 export const MAX_MBOX_ATT_BYTES = 25 * 1024 * 1024;
@@ -88,6 +89,15 @@ async function resolveScopeQuery(c, params, userId) {
 			fromClause: `FROM email e JOIN star s ON s.email_id = e.email_id AND s.user_id = ?`,
 			whereClause: `WHERE e.user_id = ? AND e.is_del = 0 AND e.status NOT IN (?, ?)`,
 			bindings: [userId, userId, emailConst.status.SAVING, emailConst.status.SCHEDULED]
+		};
+	}
+
+	if (folder === 'archive') {
+		return {
+			scopeName: 'archive',
+			fromClause: `FROM email e`,
+			whereClause: `WHERE e.user_id = ? AND e.is_del = 0 AND e.folder = 'archive' AND e.status NOT IN (?, ?)`,
+			bindings: [userId, emailConst.status.SAVING, emailConst.status.SCHEDULED]
 		};
 	}
 
@@ -272,6 +282,16 @@ const exportService = {
 
 		const suffix = (hasMore || afterId > 0 || part > 1) ? `-part${part}` : '';
 		const filename = `${scope.scopeName}${suffix}.mbox`;
+
+		if (afterId === 0 && part === 1) {
+			await auditService.record(c, {
+				userId,
+				actorId: userId,
+				action: 'export_mbox',
+				target: scope.scopeName,
+				detail: { count: emails.length, total }
+			});
+		}
 
 		return {
 			stream,

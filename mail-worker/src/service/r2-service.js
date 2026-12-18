@@ -1,6 +1,7 @@
 import s3Service from './s3-service';
 import settingService from './setting-service';
 import kvObjService from './kv-obj-service';
+import fileUtils from '../utils/file-utils';
 
 const r2Service = {
 
@@ -22,20 +23,25 @@ const r2Service = {
 
 	async putObj(c, key, content, metadata) {
 
+		const safeMetadata = metadata ? { ...metadata } : {};
+		if (safeMetadata.contentDisposition) {
+			safeMetadata.contentDisposition = fileUtils.sanitizeContentDisposition(safeMetadata.contentDisposition);
+		}
+
 		const storageType = await this.storageType(c);
 
 		if (storageType === 'KV') {
-			await kvObjService.putObj(c, key, content, metadata);
+			await kvObjService.putObj(c, key, content, safeMetadata);
 		}
 
 		if (storageType === 'R2') {
 			await c.env.r2.put(key, content, {
-				httpMetadata: { ...metadata }
+				httpMetadata: { ...safeMetadata }
 			});
 		}
 
 		if (storageType === 'S3') {
-			await s3Service.putObj(c, key, content, metadata);
+			await s3Service.putObj(c, key, content, safeMetadata);
 		}
 
 	},

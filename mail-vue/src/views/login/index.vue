@@ -43,14 +43,49 @@
             <el-avatar src="/image/linuxdo.webp" :size="18" style="margin-right: 10px" />LinuxDo
           </el-button>
         </div>
-        <div v-show="show !== 'login'">
+        <div v-show="show === '2fa'" class="twofa-step">
+          <label class="lf-label">
+            {{ useRecoveryMode ? $t('twoFaRecoveryCodeLabel') : $t('twoFaCodeLabel') }}
+          </label>
+          <el-input
+            v-if="!useRecoveryMode"
+            ref="twoFaInputRef"
+            v-model="twoFaCode"
+            type="text"
+            maxlength="6"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            :placeholder="$t('twoFaCodePlaceholder')"
+            @keyup.enter="submit2fa"
+          />
+          <el-input
+            v-else
+            ref="twoFaInputRef"
+            v-model="twoFaCode"
+            type="text"
+            maxlength="16"
+            autocomplete="off"
+            :placeholder="$t('twoFaRecoveryPlaceholder')"
+            @keyup.enter="submit2fa"
+          />
+          <el-button class="btn" type="primary" @click="submit2fa" :loading="twoFaLoading">
+            {{ $t('verifyBtn') }}
+          </el-button>
+          <div class="switch" @click="toggleRecoveryMode">
+            <span>{{ useRecoveryMode ? $t('twoFaUseAuthApp') : $t('twoFaUseRecoveryCode') }}</span>
+          </div>
+          <div class="switch" @click="cancel2fa">
+            <span>{{ $t('backToLogin') }}</span>
+          </div>
+        </div>
+        <div v-show="show === 'register'">
           <label class="lf-label">{{ $t('emailAccount') }}</label>
           <el-input :class="!hideLoginDomain ? 'email-input' : ''" v-model="registerForm.email" type="text" :placeholder="$t('emailAccount')"
                     autocomplete="off">
             <template #append v-if="!hideLoginDomain">
               <div @click.stop="openSelect">
                 <el-select
-                    v-if="show !== 'login'"
+                    v-if="show === 'register'"
                     ref="mySelect"
                     v-model="suffix"
                     :placeholder="$t('select')"
@@ -96,7 +131,7 @@
             <el-avatar src="/image/linuxdo.webp" :size="18" style="margin-right: 10px" />LinuxDo
           </el-button>
         </div>
-        <template v-if="settingStore.settings.register === 0">
+        <template v-if="settingStore.settings.register === 0 && show !== '2fa'">
           <div class="switch" @click="show = 'register'" v-if="show === 'login'">{{ $t('noAccount') }}
             <span>{{ $t('regSwitch') }}</span></div>
           <div class="switch" @click="show = 'login'" v-else>{{ $t('hasAccount') }} <span>{{ $t('loginSwitch') }}</span>
@@ -148,8 +183,7 @@
 import router from "@/router";
 import {computed, nextTick, reactive, ref, watch, onUnmounted} from "vue";
 import LoginScene from "@/components/login-scene/index.vue";
-import {login} from "@/request/login.js";
-import {register} from "@/request/login.js";
+import {login, login2fa, register} from "@/request/login.js";
 import {websiteConfig} from "@/request/setting.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useSettingStore} from "@/store/setting.js";
@@ -173,12 +207,20 @@ const bindLoading = ref(false)
 const oauthLoading = ref(false);
 const showBindForm = ref(false);
 const show = ref('login')
+const twoFaTicket = ref('')
+const twoFaCode = ref('')
+const twoFaLoading = ref(false)
+const useRecoveryMode = ref(false)
+const twoFaInputRef = ref(null)
 
 // Buổi trong ngày (dawn / day / dusk / night) — do LoginScene báo lên, đổi tông thẻ đăng nhập
 const phase = ref('day')
 
 // Dòng chào gõ từng chữ như trang đăng nhập lacadev
-const descText = computed(() => show.value === 'login' ? t('loginTitle') : t('regTitle'))
+const descText = computed(() => {
+  if (show.value === '2fa') return t('twoFaLoginTitle')
+  return show.value === 'login' ? t('loginTitle') : t('regTitle')
+})
 const typedDesc = ref('')
 const typedDone = ref(false)
 let typeTimer = null
@@ -326,6 +368,12 @@ async function linuxDoGetUser() {
 
       bindForm.oauthUserId = data.userInfo.oauthUserId;
 
+      if (data.require2fa && data.ticket) {
+        oauthLoading.value = false;
+        enter2faStep(data.ticket);
+        return;
+      }
+
       if (!data.token) {
         showBindForm.value = true
         oauthLoading.value = false
@@ -438,9 +486,56 @@ const submit = () => {
 
   loginLoading.value = true
   login(email, form.password).then(async data => {
+    if (data?.require2fa && data?.ticket) {
+      enter2faStep(data.ticket)
+      return
+    }
     await saveToken(data.token)
   }).finally(() => {
     loginLoading.value = false
+  })
+}
+
+function enter2faStep(ticket) {
+  twoFaTicket.value = ticket
+  twoFaCode.value = ''
+  useRecoveryMode.value = false
+  show.value = '2fa'
+  nextTick(() => {
+    twoFaInputRef.value?.focus?.()
+  })
+}
+
+function toggleRecoveryMode() {
+  useRecoveryMode.value = !useRecoveryMode.value
+  twoFaCode.value = ''
+  nextTick(() => {
+    twoFaInputRef.value?.focus?.()
+  })
+}
+
+function cancel2fa() {
+  twoFaTicket.value = ''
+  twoFaCode.value = ''
+  useRecoveryMode.value = false
+  show.value = 'login'
+}
+
+function submit2fa() {
+  const code = String(twoFaCode.value || '').trim()
+  if (!code) {
+    ElMessage({
+      message: t('twoFaCodeRequiredMsg'),
+      type: 'error',
+      plain: true,
+    })
+    return
+  }
+  twoFaLoading.value = true
+  login2fa(twoFaTicket.value, code).then(async data => {
+    await saveToken(data.token)
+  }).finally(() => {
+    twoFaLoading.value = false
   })
 }
 

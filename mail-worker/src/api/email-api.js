@@ -115,3 +115,38 @@ app.delete('/email/scheduled/:emailId', async (c) => {
 	return c.json(result.ok(data));
 });
 
+app.post('/email/cancel-scheduled', async (c) => {
+	const data = await emailService.cancelScheduled(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.get('/email/archive', async (c) => {
+	const data = await emailService.archiveList(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.put('/email/archive', async (c) => {
+	const data = await emailService.archive(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.put('/email/unarchive', async (c) => {
+	const data = await emailService.unarchive(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.get('/email/snoozed', async (c) => {
+	const data = await emailService.snoozedList(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.put('/email/snooze', async (c) => {
+	const data = await emailService.snooze(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.put('/email/unsnooze', async (c) => {
+	const data = await emailService.unsnooze(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+

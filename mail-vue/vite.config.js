@@ -8,6 +8,7 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(({mode}) => {
     const env = loadEnv(mode, process.cwd(), 'VITE')
+    const pwaName = env.VITE_PWA_NAME || 'Cloud Mail'
     return {
         server: {
             host: true,
@@ -17,19 +18,55 @@ export default defineConfig(({mode}) => {
         base: env.VITE_STATIC_URL || '/',
         plugins: [vue(),
             VitePWA({
+                registerType: 'prompt',
                 injectRegister: 'script-defer',
                 manifest: {
-                    name: env.VITE_PWA_NAME,
-                    short_name: env.VITE_PWA_NAME,
+                    id: '/',
+                    name: pwaName,
+                    short_name: pwaName,
+                    description: 'Self-hosted webmail on Cloudflare Workers',
+                    lang: 'en',
+                    start_url: '/inbox',
+                    scope: '/',
+                    display: 'standalone',
+                    orientation: 'any',
                     background_color: '#FFFFFF',
                     theme_color: '#FFFFFF',
+                    categories: ['productivity'],
                     icons: [
                         {
-                            src: 'mail-pwa.png',
+                            src: '/icons/icon-192.png',
                             sizes: '192x192',
                             type: 'image/png',
+                            purpose: 'any'
+                        },
+                        {
+                            src: '/icons/icon-512.png',
+                            sizes: '512x512',
+                            type: 'image/png',
+                            purpose: 'any'
+                        },
+                        {
+                            src: '/icons/icon-512-maskable.png',
+                            sizes: '512x512',
+                            type: 'image/png',
+                            purpose: 'maskable'
                         }
                     ],
+                    shortcuts: [
+                        {
+                            name: 'Compose',
+                            short_name: 'Compose',
+                            url: '/inbox?compose=1',
+                            icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }]
+                        },
+                        {
+                            name: 'Inbox',
+                            short_name: 'Inbox',
+                            url: '/inbox',
+                            icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }]
+                        }
+                    ]
                 },
                 workbox: {
                     disableDevLogs: true,

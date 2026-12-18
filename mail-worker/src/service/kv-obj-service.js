@@ -1,3 +1,5 @@
+import fileUtils from '../utils/file-utils';
+
 const kvObjService = {
 
 	async putObj(c, key, content, metadata) {
@@ -23,13 +25,18 @@ const kvObjService = {
 			return null;
 		}
 
-		return new Response(obj.value, {
-			headers: {
-				'Content-Type': obj.metadata?.contentType || 'application/octet-stream',
-				'Content-Disposition': obj.metadata?.contentDisposition || null,
-				'Cache-Control': obj.metadata?.cacheControl || null
-			}
-		});
+		const headers = {
+			'Content-Type': obj.metadata?.contentType || 'application/octet-stream'
+		};
+		const safeDisp = fileUtils.sanitizeContentDisposition(obj.metadata?.contentDisposition);
+		if (safeDisp) {
+			headers['Content-Disposition'] = safeDisp;
+		}
+		if (obj.metadata?.cacheControl) {
+			headers['Cache-Control'] = obj.metadata.cacheControl;
+		}
+
+		return new Response(obj.value, { headers });
 	},
 
 	async toObjResp(c, key) {

@@ -82,8 +82,11 @@ const oauthService = {
 			return { userInfo: oauthRow, token: null }
 		}
 
-		const JwtToken = await loginService.login(c, { email: userRow.email, password: null }, true);
-		return { userInfo: oauthRow, token: JwtToken }
+		const loginRes = await loginService.login(c, { email: userRow.email, password: null }, true);
+		if (loginRes && typeof loginRes === 'object' && loginRes.require2fa) {
+			return { userInfo: oauthRow, token: null, require2fa: true, ticket: loginRes.ticket };
+		}
+		return { userInfo: oauthRow, token: loginRes }
 	},
 
 	async saveUser(c, userInfo) {

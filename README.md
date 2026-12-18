@@ -15,6 +15,10 @@ Dự án được phát triển tiếp từ [maillab/cloud-mail](https://github.
 - [Chuẩn bị](#chuẩn-bị)
 - [Cài đặt lên Cloudflare (từng bước)](#cài-đặt-lên-cloudflare-từng-bước)
 - [Cấu hình tuỳ chọn](#cấu-hình-tuỳ-chọn)
+- [Chống vào Spam (SPF, DKIM, DMARC)](#chống-vào-spam-spf-dkim-dmarc)
+- [Cài ứng dụng trên điện thoại & thông báo](#cài-ứng-dụng-trên-điện-thoại--thông-báo)
+- [Xác thực 2 lớp (2FA) & khôi phục tài khoản](#xác-thực-2-lớp-2fa--khôi-phục-tài-khoản)
+- [Sao lưu và khôi phục dữ liệu (D1)](#sao-lưu-và-khôi-phục-dữ-liệu-d1)
 - [Chạy trên máy (phát triển)](#chạy-trên-máy-phát-triển)
 - [Nâng cấp phiên bản](#nâng-cấp-phiên-bản)
 - [Xử lý lỗi thường gặp](#xử-lý-lỗi-thường-gặp)
@@ -24,15 +28,16 @@ Dự án được phát triển tiếp từ [maillab/cloud-mail](https://github.
 
 ## Tính năng
 
-- **Hộp thư:** Hộp thư đến, Đã gửi, Nháp, Gắn sao, Đã hẹn giờ, Spam, Thùng rác (tự xoá sau 30 ngày), xem theo hội thoại, tìm kiếm toàn văn, thao tác hàng loạt.
-- **Soạn thư như Gmail:** Cc, Bcc, Trả lời, Trả lời tất cả, Chuyển tiếp, đính kèm, ảnh nhúng, hẹn giờ gửi.
-- **Nhãn và quy tắc lọc:** nhãn màu riêng cho từng user; quy tắc tự gắn nhãn, đánh dấu đã đọc, gắn sao, chuyển tiếp.
-- **Chữ ký:** nhiều chữ ký cho mỗi user, trình soạn có định dạng, sửa mã HTML, sửa bảng, tạo chữ ký từ mẫu (logo, mạng xã hội, thanh ngăn), giữ được chữ ký dán từ Gmail.
+- **Hộp thư:** Hộp thư đến, Đã gửi, Nháp (lưu trên server, đồng bộ đa thiết bị), Lưu trữ, Tạm ẩn + Nhắc lại, Gắn sao, Đã hẹn giờ, Spam, Thùng rác (tự xoá sau 30 ngày), xem theo hội thoại, tìm kiếm toàn văn, thao tác hàng loạt, phím tắt kiểu Gmail.
+- **Soạn thư như Gmail:** Cc, Bcc, Trả lời, Trả lời tất cả, Chuyển tiếp, đính kèm, ảnh nhúng, hẹn giờ gửi, hoàn tác gửi (5–30 giây), danh bạ + gợi ý khi gõ (nhập/xuất CSV, xuất vCard), mẫu trả lời nhanh.
+- **Bảo mật tài khoản:** Xác thực 2 lớp (TOTP) kèm 10 mã khôi phục, quản lý phiên đăng nhập theo thiết bị, cảnh báo đăng nhập lạ, nhật ký hoạt động (Audit Log).
+- **Nhãn và quy tắc lọc:** nhãn màu riêng cho từng user; quy tắc tự gắn nhãn, đánh dấu đã đọc, gắn sao, lưu trữ (bỏ qua Hộp thư), chuyển tiếp.
+- **Chữ ký:** nhiều chữ ký cho mỗi user, trình soạn có định dạng (tiếng Việt), sửa mã HTML, sửa bảng, tạo chữ ký từ mẫu (logo, mạng xã hội, thanh ngăn), giữ được chữ ký dán từ Gmail.
 - **Tự trả lời khi vắng mặt**, chặn người gửi, đánh dấu Spam.
-- **Thông báo đẩy** khi có thư mới (Web Push), bật riêng cho từng thiết bị.
+- **Thông báo đẩy** khi có thư mới và đăng nhập lạ (Web Push), bật riêng cho từng thiết bị, huy hiệu số chưa đọc.
 - **Xuất thư** ra `.eml` và `.mbox`; **giới hạn dung lượng** theo vai trò.
-- **Quản trị:** người dùng, vai trò và phân quyền, mã mời, thống kê, Turnstile chống đăng ký tự động.
-- **Giao diện:** tiếng Việt và tiếng Anh, sáng/tối, dùng tốt trên điện thoại, cài được như ứng dụng (PWA).
+- **Quản trị:** người dùng, vai trò và phân quyền, mã mời, nhật ký hoạt động, thống kê, Turnstile chống đăng ký tự động.
+- **Giao diện:** tiếng Việt và tiếng Anh, sáng/tối, thích ứng PC/laptop/tablet/điện thoại, cài được như ứng dụng (PWA) có trang offline.
 
 ---
 
@@ -270,6 +275,80 @@ Repo có sẵn workflow [.github/workflows/deploy-cloudflare.yml](.github/workfl
 3. Sau khi chạy xong, vẫn phải chạy lệnh khởi tạo ở bước 7, và làm bước 8–10.
 
 Chi tiết (tiếng Trung): [doc/github-action.md](doc/github-action.md)
+
+---
+
+## Chống vào Spam (SPF, DKIM, DMARC)
+
+Để thư gửi đi tới Gmail, Outlook, Yahoo... vào đúng **Hộp thư đến** thay vì Spam, tên miền gửi cần đủ 3 bản ghi xác thực DNS (thêm tại **Cloudflare Dashboard → DNS → Records**):
+
+1. **SPF & DKIM cho Resend** (khuyên dùng):
+   - Vào <https://resend.com/domains> → chọn tên miền của bạn.
+   - Resend cung cấp sẵn các bản ghi `TXT` (DKIM `resend._domainkey`, SPF trên subdomain `send`) và `MX` (cho `send`). Thêm đủ các bản ghi này vào Cloudflare DNS với trạng thái **DNS only** (mây xám), rồi bấm **Verify** trên Resend.
+2. **SPF & DKIM cho Cloudflare Email Routing / Send Email**:
+   - Khi bật Email Routing ở Bước 8, Cloudflare tự thêm `include:_spf.mx.cloudflare.net` vào bản ghi TXT SPF ở tên miền gốc (`@`). Nếu tên miền đã có bản ghi `v=spf1 ...`, **gộp chung thành một bản ghi duy nhất**, không tạo 2 bản ghi `v=spf1`.
+3. **DMARC** (nên thêm sau khi SPF và DKIM đã xanh):
+   - Tạo bản ghi `TXT` tên `_dmarc` với giá trị khởi đầu ở chế độ theo dõi:
+     ```text
+     v=DMARC1; p=none; rua=mailto:dmarc@example.com
+     ```
+   - Theo dõi 1–2 tuần để chắc chắn không có nguồn gửi hợp lệ nào bị rớt, sau đó nâng dần chính sách lên `p=quarantine` rồi `p=reject` để chống giả mạo tên miền.
+4. **Cách kiểm tra nhanh bằng Gmail:**
+   - Gửi một thư từ webmail tới địa chỉ Gmail cá nhân.
+   - Mở thư trên Gmail → bấm menu `⋮` (góc phải) → **Hiển thị thư gốc (Show original)**.
+   - Kiểm tra cả 3 dòng `SPF`, `DKIM`, `DMARC` đều báo **PASS**.
+
+---
+
+## Cài ứng dụng trên điện thoại & thông báo
+
+Webmail hỗ trợ cài đặt như ứng dụng di động (PWA) với trang ngoại tuyến tối giản và huy hiệu số thư chưa đọc.
+
+- **Android (Chrome, Edge, Samsung Internet):**
+  1. Mở webmail bằng `https://`.
+  2. Bấm nút **Cài ứng dụng** ở thanh thông báo cuối màn hình hoặc trong **Cài đặt → Cài ứng dụng** (hoặc menu trình duyệt → **Cài đặt ứng dụng / Thêm vào màn hình chính**).
+  3. Vào **Cài đặt → Thông báo** → bật **Thông báo trên thiết bị này** và bấm **Cho phép** (Android hỗ trợ bật thông báo cả trên trình duyệt lẫn sau khi cài app).
+- **iPhone / iPad (Safari):**
+  1. Yêu cầu **iOS / iPadOS 16.4 trở lên** để dùng thông báo đẩy Web Push.
+  2. Mở webmail bằng **Safari**, bấm biểu tượng **Chia sẻ (Share)** ở thanh dưới → chọn **Thêm vào Màn hình chính (Add to Home Screen)** → **Thêm**.
+  3. **Bắt buộc mở ứng dụng từ biểu tượng trên Màn hình chính** (không mở từ Safari), vào **Cài đặt → Thông báo** → bật công tắc thông báo và đồng ý cấp quyền.
+
+---
+
+## Xác thực 2 lớp (2FA) & khôi phục tài khoản
+
+- **Người dùng tự bật 2FA:**
+  1. Vào **Cài đặt → Bảo mật → Xác thực 2 lớp → Bật xác thực 2 lớp**.
+  2. Nhập mật khẩu hiện tại, sao chép mã bí mật (hoặc bấm **Mở bằng ứng dụng xác thực** trên điện thoại để mở thẳng Google Authenticator / Authy / 1Password).
+  3. Nhập mã 6 số để xác nhận.
+  4. **Lưu lại 10 mã khôi phục** (sao chép hoặc tải file `.txt`) ở nơi an toàn. Mỗi mã chỉ dùng được đúng một lần khi đăng nhập mà không có điện thoại.
+- **Quản trị viên tắt 2FA cho người dùng bị mất điện thoại:**
+  1. Đăng nhập bằng tài khoản admin → mở mục **Người dùng**.
+  2. Tài khoản đang bật 2FA có nhãn `2FA`. Bấm thao tác **Tắt xác thực 2 lớp** trên dòng người dùng đó và xác nhận.
+  3. Thao tác này tắt 2FA ngay lập tức và được ghi vào **Nhật ký hoạt động (Audit Log)** để kiểm tra sau này.
+
+---
+
+## Sao lưu và khôi phục dữ liệu (D1)
+
+Toàn bộ dữ liệu thư, tài khoản, nhãn, quy tắc, danh bạ và nháp nằm trong Cloudflare D1 (`cloud-mail-db`). Tài liệu chính thức: <https://developers.cloudflare.com/d1/reference/time-travel/>
+
+- **Kiểm tra mốc khôi phục Time Travel (tự động lưu lịch sử tới 30 ngày):**
+  ```bash
+  cd mail-worker
+  npx wrangler d1 time-travel info cloud-mail-db
+  ```
+- **Khôi phục D1 về một thời điểm cụ thể (ISO-8601 UTC):**
+  ```bash
+  cd mail-worker
+  npx wrangler d1 time-travel restore cloud-mail-db --timestamp=2026-12-18T00:00:00Z
+  ```
+- **Tải bản sao lưu SQL về máy (nên chạy định kỳ trước mỗi lần nâng cấp lớn):**
+  ```bash
+  cd mail-worker
+  npx wrangler d1 export cloud-mail-db --remote --output=cloud-mail-backup-$(date +%F).sql
+  ```
+- **Sao lưu hộp thư cho từng người dùng:** khuyên người dùng định kỳ vào **Cài đặt → Dữ liệu → Xuất thư (`.mbox`)** để lưu trữ bản sao hộp thư riêng (bao gồm cả đính kèm) về máy cá nhân.
 
 ---
 

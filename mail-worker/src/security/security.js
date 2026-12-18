@@ -7,6 +7,14 @@ import userService from '../service/user-service';
 import permService from '../service/perm-service';
 import { t } from '../i18n/i18n'
 import app from '../hono/hono';
+import {
+	getEntryToken,
+	hashSessionId,
+	SESSION_LAST_ACTIVE_THROTTLE_MS
+} from '../utils/session-utils';
+
+// In-memory per-isolate throttle for writing per-session lastActive to its own KV key
+const sessionActiveWriteCache = new Map();
 
 const exclude = [
 	'/login',
@@ -47,6 +55,7 @@ const requirePerms = [
 	'/setting/setBlacklist',
 	'/user/delete',
 	'/user/setPwd',
+	'/user/disable2fa',
 	'/user/setStatus',
 	'/user/setType',
 	'/user/list',
@@ -59,7 +68,8 @@ const requirePerms = [
 	'/regKey/list',
 	'/regKey/delete',
 	'/regKey/clearNotUse',
-	'/regKey/history'
+	'/regKey/history',
+	'/audit/list'
 ];
 
 const premKey = {
@@ -76,7 +86,7 @@ const premKey = {
 	'user:query': ['/user/list','/user/allAccount'],
 	'user:add': ['/user/add'],
 	'user:reset-send': ['/user/resetSendCount'],
-	'user:set-pwd': ['/user/setPwd'],
+	'user:set-pwd': ['/user/setPwd', '/user/disable2fa'],
 	'user:set-status': ['/user/setStatus', '/user/restore'],
 	'user:set-type': ['/user/setType'],
 	'user:delete': ['/user/delete','/user/deleteAccount'],
@@ -88,6 +98,7 @@ const premKey = {
 	'reg-key:add': ['/regKey/add'],
 	'reg-key:query': ['/regKey/list','/regKey/history'],
 	'reg-key:delete': ['/regKey/delete','/regKey/clearNotUse'],
+	'audit:view': ['/audit/list']
 };
 
 app.use('*', async (c, next) => {
@@ -124,11 +135,12 @@ app.use('*', async (c, next) => {
 	const { userId, token } = result;
 	const authInfo = await c.env.kv.get(KvConst.AUTH_INFO + userId, { type: 'json' });
 
-	if (!authInfo) {
+	if (!authInfo || !Array.isArray(authInfo.tokens)) {
 		throw new BizError(t('authExpired'), 401);
 	}
 
-	if (!authInfo.tokens.includes(token)) {
+	const matchedIndex = authInfo.tokens.findIndex(item => getEntryToken(item) === token);
+	if (matchedIndex === -1) {
 		throw new BizError(t('authExpired'), 401);
 	}
 
@@ -153,12 +165,36 @@ app.use('*', async (c, next) => {
 	}
 
 	const refreshTime = dayjs(authInfo.refreshTime).startOf('day');
-	const nowTime = dayjs().startOf('day')
+	const nowTime = dayjs().startOf('day');
 
 	if (!nowTime.isSame(refreshTime)) {
-		authInfo.refreshTime = dayjs().toISOString();
 		await userService.updateUserInfo(c, authInfo.user.userId);
-		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
+		// Re-read fresh authInfo right before updating refreshTime so concurrent session revocations are never overwritten
+		const freshAuth = await c.env.kv.get(KvConst.AUTH_INFO + userId, { type: 'json' });
+		if (freshAuth && Array.isArray(freshAuth.tokens)) {
+			freshAuth.refreshTime = dayjs().toISOString();
+			await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(freshAuth), { expirationTtl: constant.TOKEN_EXPIRE });
+		}
+	}
+
+	// Store per-session lastActive in its own KV key (never overwrites auth-uid:<userId> token list)
+	const matchedEntry = authInfo.tokens[matchedIndex];
+	if (matchedEntry) {
+		const nowMs = Date.now();
+		const sessionId = await hashSessionId(token);
+		const lastWrittenMs = sessionActiveWriteCache.get(sessionId) || 0;
+		const entryPrevMs = (typeof matchedEntry === 'object' && matchedEntry.lastActive)
+			? (Date.parse(matchedEntry.lastActive) || 0)
+			: 0;
+		if (nowMs - Math.max(lastWrittenMs, entryPrevMs) >= SESSION_LAST_ACTIVE_THROTTLE_MS) {
+			sessionActiveWriteCache.set(sessionId, nowMs);
+			if (sessionActiveWriteCache.size > 1000) {
+				sessionActiveWriteCache.clear();
+			}
+			await c.env.kv.put(KvConst.SESSION_ACTIVE + sessionId, new Date(nowMs).toISOString(), {
+				expirationTtl: constant.TOKEN_EXPIRE
+			}).catch(() => {});
+		}
 	}
 
 	c.set('user',authInfo.user)

@@ -52,6 +52,26 @@ const routes = [
                 }
             },
             {
+                path: '/archive',
+                name: 'archive',
+                component: () => import('@/views/archive/index.vue'),
+                meta: {
+                    title: 'archive',
+                    name: 'archive',
+                    menu: true
+                }
+            },
+            {
+                path: '/snoozed',
+                name: 'snoozed',
+                component: () => import('@/views/snoozed/index.vue'),
+                meta: {
+                    title: 'snoozed',
+                    name: 'snoozed',
+                    menu: true
+                }
+            },
+            {
                 path: '/spam',
                 name: 'spam',
                 component: () => import('@/views/spam/index.vue'),
@@ -78,6 +98,16 @@ const routes = [
                 meta: {
                     title: 'labels',
                     name: 'label',
+                    menu: true
+                }
+            },
+            {
+                path: '/contacts',
+                name: 'contacts',
+                component: () => import('@/views/contacts/index.vue'),
+                meta: {
+                    title: 'contacts',
+                    name: 'contacts',
                     menu: true
                 }
             },
@@ -196,7 +226,7 @@ router.afterEach((to) => {
         }
     }
 
-    if (window.innerWidth < 992) {
+    if (window.innerWidth < 1024) {
         uiStore.asideShow = false
     }
 

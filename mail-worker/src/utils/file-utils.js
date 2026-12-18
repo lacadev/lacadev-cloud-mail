@@ -61,6 +61,34 @@ const fileUtils = {
 
 		const filename = `${customFilename || `${type}_${Date.now()}`}.${ext}`;
 		return new File([blob], filename, { type: mimeType });
+	},
+
+	buildContentDisposition(type = 'attachment', filename = 'file') {
+		const dispType = type === 'inline' ? 'inline' : 'attachment';
+		const cleanName = String(filename || 'file').replace(/[\r\n\0]/g, '').trim() || 'file';
+		const asciiFallback = cleanName
+			.replace(/[^\x20-\x7E]+/g, '_')
+			.replace(/["\\]/g, '_')
+			.trim() || 'file';
+		const rfc5987 = encodeURIComponent(cleanName).replace(
+			/['()*]/g,
+			ch => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+		);
+		return `${dispType}; filename="${asciiFallback}"; filename*=UTF-8''${rfc5987}`;
+	},
+
+	sanitizeContentDisposition(headerValue) {
+		if (!headerValue) return null;
+		const str = String(headerValue).replace(/[\r\n\0]/g, '').trim();
+		if (!str) return null;
+		if (/^[\x20-\x7E]+$/.test(str)) {
+			return str;
+		}
+		const type = /^\s*inline\b/i.test(str) ? 'inline' : 'attachment';
+		const quotedMatch = str.match(/filename\s*=\s*"([^"]+)"/i);
+		const unquotedMatch = str.match(/filename\s*=\s*([^;]+)/i);
+		const extracted = (quotedMatch?.[1] || unquotedMatch?.[1] || 'file').trim();
+		return this.buildContentDisposition(type, extracted);
 	}
 };
 

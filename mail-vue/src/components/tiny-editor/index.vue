@@ -17,7 +17,8 @@ defineExpose({
   clearEditor,
   focus,
   getContent,
-  setContent
+  setContent,
+  insertContent
 })
 
 const props = defineProps({
@@ -260,6 +261,20 @@ function setContent(html) {
     emit('change', content, text, true);
   } else {
     pendingContent = next;
+  }
+}
+
+function insertContent(html) {
+  const snippet = html || '';
+  if (!snippet) return;
+  if (editor.value && isInitialized.value) {
+    editor.value.focus();
+    editor.value.insertContent(snippet);
+    const content = editor.value.getContent();
+    const text = editor.value.getContent({format: 'text'});
+    emit('change', content, text, false);
+  } else {
+    pendingContent = (pendingContent !== null ? pendingContent : (props.defValue || '')) + snippet;
   }
 }
 

@@ -27,33 +27,32 @@
             <span class="send-email">&lt;{{ form.sendEmail }}&gt;</span>
           </template>
         </div>
-        <div @click="close" style="cursor: pointer;">
-          <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
+        <div class="title-right">
+          <span
+            v-if="draftStatus === 'saving'"
+            class="draft-status-text"
+          >{{ $t('draftSaving') }}</span>
+          <span
+            v-else-if="draftStatus === 'saved'"
+            class="draft-status-text"
+          >{{ $t('draftSavedAt', { time: draftSavedTimeText }) }}</span>
+          <button
+            v-else-if="draftStatus === 'error'"
+            type="button"
+            class="draft-status-retry"
+            @click="saveServerDraftNow()"
+          >{{ $t('draftSaveFailedRetry') }}</button>
+          <button type="button" class="icon-btn" :aria-label="$t('close')" :title="$t('close')" @click="close">
+            <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
+          </button>
         </div>
       </div>
       <div class="container">
         <div class="recipient-rows">
+        <div class="recipient-input-wrap" @keydown="onRecipientKeydown">
         <el-input-tag  @add-tag="addTagChange" tag-type="primary" @input="inputChange" size="default" v-model="form.receiveEmail" >
           <template #prefix>
             <div class="item-title" >{{ $t('recipient') }}</div>
-            <el-select
-                ref="mySelect"
-                class="write-select"
-                popper-class="write-select"
-                :show-arrow="false"
-                :no-match-text="' '"
-                :no-data-text="' '"
-                @visible-change="selectStatusChange"
-                @change="selectChange"
-            >
-              <el-option
-                  v-for="item in selectRecipientList"
-                  :key="item"
-                  :label="item"
-                  :value="item"
-                  style="color: #999896;"
-              />
-            </el-select>
           </template>
           <template #suffix>
             <div class="recipient-suffix">
@@ -63,6 +62,20 @@
             </div>
           </template>
         </el-input-tag>
+        <div v-if="suggestOpen && suggestList.length > 0" class="contact-suggest-dropdown">
+          <div
+            v-for="(item, idx) in suggestList"
+            :key="item.contactId || item.email"
+            class="contact-suggest-item"
+            :class="{ 'is-active': idx === suggestActiveIdx }"
+            @mousedown.prevent="pickSuggestion(item)"
+            @touchstart.prevent="pickSuggestion(item)"
+          >
+            <span v-if="item.name" class="suggest-name">{{ item.name }}</span>
+            <span class="suggest-email">{{ item.email }}</span>
+          </div>
+        </div>
+        </div>
         <el-input-tag v-if="showCc" ref="ccRef" @add-tag="(val) => addTagChange(val, 'cc')" tag-type="info" size="default" v-model="form.cc">
           <template #prefix>
             <div class="item-title">{{ $t('cc') }}</div>
@@ -122,6 +135,40 @@
                       <Icon icon="mdi:cog-outline" width="15" height="15" />
                     </span>
                     <span>{{ $t('manageSignatures') }}</span>
+                  </div>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <el-dropdown trigger="click" @command="handleTemplateCommand">
+            <span class="sig-picker-wrap">
+              <button
+                  type="button"
+                  class="att-sig"
+                  :title="$t('insertReplyTemplate')"
+                  :aria-label="$t('insertReplyTemplate')"
+              >
+                <Icon icon="mdi:text-box-plus-outline" width="21" height="21" />
+              </button>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu class="sig-dropdown-menu">
+                <el-dropdown-item v-if="userTemplates.length === 0" disabled>
+                  <span>{{ $t('noReplyTemplatesYet') }}</span>
+                </el-dropdown-item>
+                <el-dropdown-item
+                    v-for="tpl in userTemplates"
+                    :key="tpl.templateId"
+                    :command="'tpl:' + tpl.templateId"
+                >
+                  <span class="sig-menu-name">{{ tpl.name }}</span>
+                </el-dropdown-item>
+                <el-dropdown-item divided command="manage">
+                  <div class="sig-menu-item">
+                    <span class="sig-check-slot">
+                      <Icon icon="mdi:cog-outline" width="15" height="15" />
+                    </span>
+                    <span>{{ $t('manageReplyTemplates') }}</span>
                   </div>
                 </el-dropdown-item>
               </el-dropdown-menu>
@@ -188,37 +235,54 @@
         </div>
       </div>
     </el-dialog>
-    <el-dialog top="10vh" v-model="showContacts" @closed="clearSelectContact" :title="t('recentContacts')">
-      <el-table ref="contactsTabRef" row-key="email" :data="contacts" style="height: 445px">
-        <el-table-column type="selection" width="32" />
-        <el-table-column property="email" :label="t('emailAccount')" >
+    <el-dialog top="10vh" v-model="showContacts" @closed="clearSelectContact" :title="t('contacts')" append-to-body>
+      <el-input
+        v-model="contactPickerSearch"
+        clearable
+        :placeholder="$t('searchContactsPlaceholder')"
+        style="margin-bottom: 10px"
+        @input="loadPickerContacts"
+      />
+      <el-table ref="contactsTabRef" row-key="email" :data="pickerContacts" v-loading="pickerLoading" style="height: 380px">
+        <el-table-column type="selection" width="38" />
+        <el-table-column property="name" :label="$t('contactName')" min-width="110" show-overflow-tooltip>
+          <template #default="props">
+            <span>{{ props.row.name || '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column property="email" :label="t('emailAccount')" min-width="180" show-overflow-tooltip>
           <template #default="props">
             <div class="email-row">{{ props.row.email }}</div>
           </template>
         </el-table-column>
-        <el-table-column width="55" label="" >
-          <template #default>
-            <div style="display: flex;">
-              <Icon icon="mage:user" style="color: var(--el-text-color-primary)" width="22" height="22" color="#606266" />
-            </div>
-          </template>
-        </el-table-column>
       </el-table>
       <div class="contacts-bottom">
-        <el-button type="default" @click="deleteContact">{{t('clear')}}</el-button>
-        <el-button type="primary" @click="chooseContact">{{t('selectContacts')}}</el-button>
+        <el-button type="default" @click="showContacts = false">{{ t('cancel') }}</el-button>
+        <el-button type="primary" @click="chooseContact">{{ t('selectContacts') }}</el-button>
       </div>
     </el-dialog>
   </div>
+  <!-- Undo Send Toast -->
+  <Teleport to="body">
+    <div v-if="undoToast.visible" class="undo-send-toast" role="status" aria-live="polite">
+      <span class="undo-toast-text">{{ $t('undoSendToastText', { n: undoToast.remaining }) }}</span>
+      <button type="button" class="undo-toast-btn" :disabled="undoToast.cancelling" @click="handleUndoSend">
+        {{ $t('undoBtn') }}
+      </button>
+    </div>
+  </Teleport>
 </template>
 <script setup>
 import tinyEditor from '@/components/tiny-editor/index.vue'
-import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed} from "vue";
+import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed, watch} from "vue";
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
-import {emailSend} from "@/request/email.js";
+import {emailSend, emailCancelScheduledPost} from "@/request/email.js";
 import {accountList} from "@/request/account.js";
 import {signatureList} from "@/request/signature.js";
+import {replyTemplateList} from "@/request/reply-template.js";
+import {contactList, contactSuggest, contactMigrateRecent} from "@/request/contact.js";
+import {draftSave, draftMigrate} from "@/request/draft.js";
 import {sanitizeSignatureHtml} from "@/utils/sanitize-email.js";
 import {hasPerm} from "@/perm/perm.js";
 import {isEmail} from "@/utils/verify-utils.js";
@@ -292,11 +356,38 @@ const ccRef = ref()
 const bccRef = ref()
 const availableAccounts = ref([])
 const userSignatures = ref([])
+const userTemplates = ref([])
 const activeSignatureId = ref(0)
 const userManuallyPickedSignature = ref(false)
 const showScheduleDialog = ref(false)
 const scheduleDateTime = ref(null)
 const initialAutoSignature = ref('')
+
+// Server draft auto-save state
+const draftStatus = ref('') // '' | 'saving' | 'saved' | 'error'
+const draftSavedTimeText = ref('')
+const lastDraftUpdateTime = ref('')
+let draftAutoSaveTimer = null
+let draftSavingPromise = null
+
+// Undo send state
+const undoToast = reactive({
+  visible: false,
+  emailId: 0,
+  remaining: 0,
+  cancelling: false,
+  snapshot: null
+})
+let undoInterval = null
+
+// Contact autocomplete & picker state
+const suggestList = ref([])
+const suggestOpen = ref(false)
+const suggestActiveIdx = ref(0)
+let suggestTimer = null
+const pickerContacts = ref([])
+const pickerLoading = ref(false)
+const contactPickerSearch = ref('')
 
 function buildSignatureHtml(signatureHtml) {
   const sanitized = sanitizeSignatureHtml(signatureHtml || '').trim();
@@ -343,13 +434,15 @@ function replaceSignatureInHtml(html, newSignatureHtml) {
 
 async function loadAvailableAccounts() {
   try {
-    const [sigRows, accRows] = await Promise.all([
+    const [sigRows, tplRows, accRows] = await Promise.all([
       signatureList().catch(() => []),
+      replyTemplateList().catch(() => []),
       (settingStore.settings.manyEmail === 0 && hasPerm('account:query'))
         ? accountList(0, 30).catch(() => [])
         : Promise.resolve([])
     ]);
     userSignatures.value = Array.isArray(sigRows) ? sigRows : [];
+    userTemplates.value = Array.isArray(tplRows) ? tplRows : [];
 
     let list = Array.isArray(accRows) ? accRows : [];
     if (list.length === 0 && userStore.user.account?.accountId) {
@@ -359,6 +452,22 @@ async function loadAvailableAccounts() {
   } catch (e) {
     if (userStore.user.account?.accountId) {
       availableAccounts.value = [{ ...userStore.user.account }];
+    }
+  }
+}
+
+function handleTemplateCommand(command) {
+  if (command === 'manage') {
+    show.value = false;
+    router.push({ name: 'setting' });
+    return;
+  }
+  if (String(command).startsWith('tpl:')) {
+    const id = Number(String(command).slice(4));
+    const found = userTemplates.value.find(item => Number(item.templateId) === id);
+    if (found && found.content) {
+      const safe = sanitizeSignatureHtml(found.content);
+      editor.value?.insertContent?.(safe);
     }
   }
 }
@@ -533,77 +642,98 @@ function formatAddressLine(json) {
   return parseAddressList(json).map(escapeHtml).join(', ')
 }
 
-const selectRecipientList = ref([])
-
-const contacts = computed(() => writerStore.sendRecipientRecord.map(item => ({email: item})))
-
-function openContacts() {
-  showContacts.value = true
-  nextTick(() => {
-    form.receiveEmail.forEach(item => {
-      if (writerStore.sendRecipientRecord.includes(item)) {
-        contactsTabRef.value.toggleRowSelection({email: item});
+async function loadPickerContacts() {
+  pickerLoading.value = true;
+  try {
+    const res = await contactList({ q: contactPickerSearch.value, num: 1, size: 100 });
+    pickerContacts.value = Array.isArray(res?.list) ? res.list : [];
+    nextTick(() => {
+      if (!contactsTabRef.value?.toggleRowSelection) return;
+      for (const row of pickerContacts.value) {
+        if (form.receiveEmail.includes(row.email)) {
+          contactsTabRef.value.toggleRowSelection(row, true);
+        }
       }
-    })
-  })
+    });
+  } catch (e) {
+    console.error(e);
+  } finally {
+    pickerLoading.value = false;
+  }
 }
 
-function deleteContact() {
-  ElMessageBox.confirm(t('confirmDeletionOfContacts'), {
-    confirmButtonText: t('confirm'),
-    cancelButtonText: t('cancel'),
-    type: 'warning'
-  }).then(() => {
-    const contactList = contactsTabRef.value.getSelectionRows().map(item => item.email);
-    form.receiveEmail = form.receiveEmail.filter(item => !contactList.includes(item));
-    writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.filter(item => !contactList.includes(item));
-  })
+function openContacts() {
+  contactPickerSearch.value = '';
+  showContacts.value = true;
+  loadPickerContacts();
 }
 
 function chooseContact() {
-
-  const contactList = contactsTabRef.value.getSelectionRows().map(item => item.email);
-  contactList.forEach(item => {
-    if (!form.receiveEmail.includes(item)) {
-      form.receiveEmail.push(item);
+  const selected = contactsTabRef.value?.getSelectionRows?.() || [];
+  for (const item of selected) {
+    if (item?.email && !form.receiveEmail.includes(item.email)) {
+      form.receiveEmail.push(item.email);
     }
-  })
-
-  form.receiveEmail = form.receiveEmail.filter(item => {
-    return contactList.includes(item) || !writerStore.sendRecipientRecord.includes(item);
-  });
-
-  showContacts.value = false
+  }
+  showContacts.value = false;
+  scheduleDraftAutoSave();
 }
 
 function clearSelectContact() {
-  contactsTabRef.value.clearSelection();
-}
-
-function selectChange(value) {
-  form.receiveEmail.push(value)
-}
-
-function selectStatusChange(status) {
-  selectStatus = status
-}
-
-const openSelect = () => {
-  mySelect.value.toggleMenu()
+  contactsTabRef.value?.clearSelection?.();
 }
 
 function inputChange(value) {
-
-  selectRecipientList.value = writerStore.sendRecipientRecord.filter(item => value && !form.receiveEmail.includes(item) && item.startsWith(value)).slice(0, 10);
-
-  if (!selectStatus && selectRecipientList.value.length > 0) {
-    openSelect()
+  const q = String(value || '').trim();
+  clearTimeout(suggestTimer);
+  if (!q) {
+    suggestOpen.value = false;
+    suggestList.value = [];
+    return;
   }
+  suggestTimer = setTimeout(async () => {
+    try {
+      const list = await contactSuggest(q, 10);
+      const filtered = (Array.isArray(list) ? list : []).filter(
+        c => c.email && !form.receiveEmail.includes(c.email)
+      );
+      suggestList.value = filtered;
+      suggestActiveIdx.value = 0;
+      suggestOpen.value = filtered.length > 0;
+    } catch (_) {
+      suggestOpen.value = false;
+    }
+  }, 150);
+}
 
-  if (selectStatus && selectRecipientList.value.length === 0) {
-    openSelect()
+function pickSuggestion(item) {
+  if (!item?.email) return;
+  if (!form.receiveEmail.includes(item.email)) {
+    form.receiveEmail.push(item.email);
   }
+  suggestOpen.value = false;
+  suggestList.value = [];
+  scheduleDraftAutoSave();
+}
 
+function onRecipientKeydown(e) {
+  if (!suggestOpen.value || suggestList.value.length === 0) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    suggestActiveIdx.value = (suggestActiveIdx.value + 1) % suggestList.value.length;
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    suggestActiveIdx.value = (suggestActiveIdx.value - 1 + suggestList.value.length) % suggestList.value.length;
+  } else if (e.key === 'Enter') {
+    const active = suggestList.value[suggestActiveIdx.value];
+    if (active) {
+      e.preventDefault();
+      e.stopPropagation();
+      pickSuggestion(active);
+    }
+  } else if (e.key === 'Escape') {
+    suggestOpen.value = false;
+  }
 }
 
 // field: 'receiveEmail' (To) | 'cc' | 'bcc'
@@ -617,14 +747,15 @@ function addTagChange(val, field = 'receiveEmail') {
 
   list.splice(list.length - 1, 1)
 
-  let has = false
   emails.forEach(email => {
     if (isEmail(email) && !list.includes(email)) {
       list.push(email)
-      has = true
     }
   })
-  if (field === 'receiveEmail' && selectStatus && has) openSelect()
+  if (field === 'receiveEmail') {
+    suggestOpen.value = false;
+  }
+  scheduleDraftAutoSave();
 }
 
 function clearContent() {
@@ -717,6 +848,26 @@ async function sendEmail(scheduledAt = null) {
   }
 
   const isScheduledSend = Boolean(scheduledAt);
+  const configuredUndoSec = Number(userStore.user.undoSendSeconds ?? 10);
+  const useUndoSend = !isScheduledSend && configuredUndoSec > 0;
+
+  clearTimeout(draftAutoSaveTimer);
+
+  const composeSnapshot = {
+    sendEmail: form.sendEmail,
+    accountId: form.accountId,
+    name: form.name,
+    receiveEmail: [...form.receiveEmail],
+    cc: [...form.cc],
+    bcc: [...form.bcc],
+    subject: form.subject,
+    content: editor.value?.getContent?.() || form.content,
+    text: form.text,
+    sendType: form.sendType,
+    emailId: form.emailId,
+    attachments: [...form.attachments],
+    forwardAtts: [...form.forwardAtts]
+  };
 
   percentMessage = ElMessage({
     message: () => h(sendPercent, {value: percent.value, desc: isScheduledSend ? t('scheduling') : t('sending')}),
@@ -735,38 +886,44 @@ async function sendEmail(scheduledAt = null) {
   delete payload.forwardAtts
   if (isScheduledSend) {
     payload.sendAt = new Date(scheduledAt).toISOString();
+  } else if (useUndoSend) {
+    payload.undoSend = true;
+  }
+  if (form.draftId) {
+    payload.draftId = form.draftId;
   }
 
   emailSend(payload, (e) => {
     percent.value = Math.round((e.loaded * 98) / e.total)
   }).then(emailList => {
-    const email = emailList[0]
+    const sentEmail = emailList[0]
     if (isScheduledSend) {
       emailStore.scheduledScroll?.refreshList?.()
+      ElNotification({
+        title: t('scheduleSuccessMsg'),
+        type: "success",
+        message: h('span', {style: 'color: var(--el-text-color-primary)'}, sentEmail.subject),
+        position: 'bottom-right'
+      })
+    } else if (useUndoSend && sentEmail?.isUndoSend) {
+      startUndoToast(sentEmail.emailId, Number(sentEmail.undoSeconds || configuredUndoSec), composeSnapshot);
     } else {
       emailList.forEach(item => {
         emailStore.sendScroll?.addItem(item)
       })
+      ElNotification({
+        title: t('sendSuccessMsg'),
+        type: "success",
+        message: h('span', {style: 'color: var(--el-text-color-primary)'}, sentEmail.subject),
+        position: 'bottom-right'
+      })
     }
 
-    ElNotification({
-      title: isScheduledSend ? t('scheduleSuccessMsg') : t('sendSuccessMsg'),
-      type: "success",
-      message: h('span', {style: 'color: var(--el-text-color-primary)'}, email.subject),
-      position: 'bottom-right'
-    })
-
     userStore.refreshUserInfo();
-
     addRecipientRecord();
 
     if (form.draftId) {
-      form.subject = ''
-      form.content = ''
-      form.receiveEmail = []
-      form.cc = []
-      form.bcc = []
-      draftStore.setDraft = {...toRaw(form)}
+      draftStore.refreshList++;
     }
 
     show.value = false
@@ -823,16 +980,159 @@ function resetForm() {
   initialAutoSignature.value = ''
   activeSignatureId.value = 0
   userManuallyPickedSignature.value = false
+  draftStatus.value = ''
+  draftSavedTimeText.value = ''
+  lastDraftUpdateTime.value = ''
+  suggestOpen.value = false
+  clearTimeout(draftAutoSaveTimer)
   editor.value.clearEditor()
 }
 
-function change(content, text) {
+function startUndoToast(emailId, seconds, snapshot) {
+  clearInterval(undoInterval);
+  undoToast.emailId = emailId;
+  undoToast.remaining = Math.max(1, Number(seconds) || 10);
+  undoToast.cancelling = false;
+  undoToast.snapshot = snapshot;
+  undoToast.visible = true;
+
+  undoInterval = setInterval(() => {
+    undoToast.remaining -= 1;
+    if (undoToast.remaining <= 0) {
+      clearInterval(undoInterval);
+      undoToast.visible = false;
+      undoToast.snapshot = null;
+      emailStore.sendScroll?.refreshList?.();
+    }
+  }, 1000);
+}
+
+async function handleUndoSend() {
+  if (!undoToast.emailId || undoToast.cancelling) return;
+  undoToast.cancelling = true;
+  clearInterval(undoInterval);
+  try {
+    const res = await emailCancelScheduledPost(undoToast.emailId);
+    if (Number(res?.cancelled || 0) > 0 && undoToast.snapshot) {
+      const snap = undoToast.snapshot;
+      undoToast.visible = false;
+      undoToast.snapshot = null;
+      await openDraft({
+        ...snap,
+        draftId: null
+      });
+      ElMessage({ message: t('undoSendRestoredMsg'), type: 'success', plain: true });
+    } else {
+      undoToast.visible = false;
+      undoToast.snapshot = null;
+      ElMessage({ message: t('undoSendTooLateMsg'), type: 'info', plain: true });
+    }
+  } catch (_) {
+    undoToast.visible = false;
+  } finally {
+    undoToast.cancelling = false;
+  }
+}
+
+function hasMeaningfulDraftContent() {
+  const currentEditorHtml = editor.value?.getContent?.() || form.content || '';
+  const onlyAutoSig = Boolean(initialAutoSignature.value) && currentEditorHtml === initialAutoSignature.value;
+  if (backReply.sendType === 'reply' || backReply.sendType === 'forward') {
+    const unchanged = form.subject === backReply.subject &&
+      currentEditorHtml === backReply.content &&
+      form.receiveEmail.join(',') === backReply.receiveEmail.join(',') &&
+      form.cc.length === backReply.ccCount &&
+      form.bcc.length === 0 &&
+      form.attachments.length === 0;
+    if (unchanged) return false;
+  }
+  return Boolean(
+    form.subject?.trim() ||
+    form.receiveEmail.length > 0 ||
+    form.cc.length > 0 ||
+    form.bcc.length > 0 ||
+    form.attachments.length > 0 ||
+    (currentEditorHtml && !onlyAutoSig)
+  );
+}
+
+function scheduleDraftAutoSave() {
+  if (!show.value || sending) return;
+  clearTimeout(draftAutoSaveTimer);
+  draftAutoSaveTimer = setTimeout(() => {
+    if (show.value && !sending && hasMeaningfulDraftContent()) {
+      saveServerDraftNow();
+    }
+  }, 2000);
+}
+
+async function saveServerDraftNow() {
+  if (!hasMeaningfulDraftContent()) return;
+  if (draftSavingPromise) return draftSavingPromise;
+  draftStatus.value = 'saving';
+  const currentHtml = editor.value?.getContent?.() || form.content || '';
+  form.content = currentHtml;
+  const payload = {
+    draftId: form.draftId || 0,
+    accountId: form.accountId || 0,
+    receiveEmail: [...form.receiveEmail],
+    cc: [...form.cc],
+    bcc: [...form.bcc],
+    subject: form.subject || '',
+    content: currentHtml,
+    replyEmailId: form.sendType === 'reply' ? Number(form.emailId || 0) : 0,
+    forwardEmailId: form.sendType === 'forward' ? Number(form.emailId || 0) : 0,
+    expectedUpdateTime: lastDraftUpdateTime.value || '',
+    attachments: form.attachments.map(a => ({
+      key: a.key || '',
+      filename: a.filename,
+      type: a.contentType || a.type || 'application/octet-stream',
+      size: a.size || 0,
+      content: a.key ? '' : (a.content || '')
+    }))
+  };
+
+  draftSavingPromise = draftSave(payload).then(res => {
+    if (res?.draftId) {
+      form.draftId = res.draftId;
+      lastDraftUpdateTime.value = res.updateTime || '';
+      if (Array.isArray(res.attachments)) {
+        res.attachments.forEach((meta, i) => {
+          if (form.attachments[i] && meta?.key) {
+            form.attachments[i].key = meta.key;
+          }
+        });
+      }
+      const now = new Date();
+      draftSavedTimeText.value = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      draftStatus.value = 'saved';
+      if (res.conflict) {
+        ElMessage({ message: t('draftConflictWarning'), type: 'warning', plain: true });
+      }
+      draftStore.refreshList++;
+    }
+  }).catch(() => {
+    draftStatus.value = 'error';
+  }).finally(() => {
+    draftSavingPromise = null;
+  });
+
+  return draftSavingPromise;
+}
+
+watch(() => form.subject, () => scheduleDraftAutoSave());
+watch(() => form.attachments.length, () => scheduleDraftAutoSave());
+
+function change(content, text, isProgrammatic) {
   form.content = content;
-  form.text = text
+  form.text = text;
+  if (!isProgrammatic) {
+    scheduleDraftAutoSave();
+  }
 }
 
 function focusChange() {
-  if (selectStatus) openSelect()
+  suggestOpen.value = false;
 }
 
 function originalBodyHtml(email) {
@@ -975,6 +1275,10 @@ async function open(options = {}) {
   form.accountId = senderAcc.accountId || userStore.user.account.accountId;
   form.name = senderAcc.name || userStore.user.name;
 
+  if (Array.isArray(options?.to) && options.to.length > 0) {
+    form.receiveEmail = [...new Set(options.to.filter(Boolean))];
+  }
+
   if (!options?.skipSignature) {
     const defaultSigId = getDefaultSigIdForAccount(senderAcc, '');
     activeSignatureId.value = defaultSigId;
@@ -996,93 +1300,114 @@ async function open(options = {}) {
 
 async function openDraft(draft) {
   await loadAvailableAccounts();
-  Object.assign(form, {...draft})
-  form.cc = form.cc || []
-  form.bcc = form.bcc || []
-  form.forwardAtts = form.forwardAtts || []
+  const senderAcc = getCurrentSenderAccount();
+  Object.assign(form, {
+    sendEmail: draft.sendEmail || senderAcc.email || userStore.user.email,
+    accountId: draft.accountId || senderAcc.accountId || userStore.user.account?.accountId || -1,
+    name: draft.name || senderAcc.name || userStore.user.name,
+    ...draft
+  });
+  form.receiveEmail = Array.isArray(draft.receiveEmail) ? [...draft.receiveEmail] : [];
+  form.cc = Array.isArray(draft.cc) ? [...draft.cc] : [];
+  form.bcc = Array.isArray(draft.bcc) ? [...draft.bcc] : [];
+  form.attachments = Array.isArray(draft.attachments) ? [...draft.attachments] : [];
+  form.forwardAtts = Array.isArray(draft.forwardAtts) ? [...draft.forwardAtts] : [];
+  lastDraftUpdateTime.value = draft.updateTime || '';
+  draftStatus.value = '';
   showCc.value = form.cc.length > 0
   showBcc.value = form.bcc.length > 0
   defValue.value = ''
-  setTimeout(() => defValue.value = form.content)
+  setTimeout(() => defValue.value = form.content || '')
   show.value = true;
   editor.value.focus()
 }
 
 const handleKeyDown = (event) => {
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && show.value) {
     close()
   }
 };
 
+async function runOneTimeMigrations() {
+  const emailKey = userStore.user?.email || '';
+  if (!emailKey) return;
+
+  // Migrate legacy browser recent contacts once
+  const contactFlag = `recent-contacts-migrated-v1:${emailKey}`;
+  if (localStorage.getItem(contactFlag) !== '1') {
+    const legacy = Array.isArray(writerStore.sendRecipientRecord) ? writerStore.sendRecipientRecord : [];
+    if (legacy.length > 0) {
+      await contactMigrateRecent(legacy).catch(() => {});
+    }
+    localStorage.setItem(contactFlag, '1');
+  }
+
+  // Migrate legacy IndexedDB drafts once
+  const draftFlag = `drafts-migrated-v1:${emailKey}`;
+  if (localStorage.getItem(draftFlag) !== '1') {
+    try {
+      if (db.value?.draft) {
+        const localDrafts = await db.value.draft.toArray();
+        if (localDrafts && localDrafts.length > 0) {
+          const payload = [];
+          for (const item of localDrafts) {
+            let atts = [];
+            try {
+              const attRow = await db.value.att.get(item.draftId);
+              atts = Array.isArray(attRow?.attachments) ? attRow.attachments : [];
+            } catch (_) {}
+            payload.push({
+              accountId: item.accountId || 0,
+              receiveEmail: Array.isArray(item.receiveEmail) ? item.receiveEmail : [],
+              cc: Array.isArray(item.cc) ? item.cc : [],
+              bcc: Array.isArray(item.bcc) ? item.bcc : [],
+              subject: item.subject || '',
+              content: item.content || '',
+              attachments: atts.map(a => ({
+                filename: a.filename,
+                type: a.contentType || a.type || 'application/octet-stream',
+                size: a.size || 0,
+                content: a.content || ''
+              }))
+            });
+          }
+          const res = await draftMigrate(payload);
+          if (res && typeof res.migrated === 'number') {
+            await db.value.draft.clear();
+            await db.value.att.clear();
+            localStorage.setItem(draftFlag, '1');
+            draftStore.refreshList++;
+          }
+        } else {
+          localStorage.setItem(draftFlag, '1');
+        }
+      }
+    } catch (_) {}
+  }
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown);
+  runOneTimeMigrations();
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
+  clearTimeout(draftAutoSaveTimer);
+  clearTimeout(suggestTimer);
+  clearInterval(undoInterval);
 });
 
-function close() {
+async function close() {
+  suggestOpen.value = false;
+  clearTimeout(draftAutoSaveTimer);
 
-  if (selectStatus) openSelect();
-
-  if (!form.content) {
-    form.content = editor.value.getContent();
+  if (hasMeaningfulDraftContent()) {
+    await saveServerDraftNow();
   }
 
-  if (form.draftId) {
-    draftStore.setDraft = {...toRaw(form)}
-    show.value = false
-    resetForm()
-    return;
-  }
-
-  const currentEditorHtml = editor.value?.getContent?.() || '';
-  const onlyAutoSig = Boolean(initialAutoSignature.value) && currentEditorHtml === initialAutoSignature.value;
-  if (!form.subject && form.receiveEmail.length === 0 && (!currentEditorHtml || onlyAutoSig)) {
-    show.value = false
-    resetForm()
-    return;
-  }
-
-  if (backReply.sendType === 'reply' || backReply.sendType === 'forward') {
-    let subjectFlag = form.subject === backReply.subject
-    let contentFlag = editor.value.getContent() === backReply.content
-    let receiveFlag = form.receiveEmail.join(',') === backReply.receiveEmail.join(',') && form.cc.length === backReply.ccCount && form.bcc.length === 0
-    if (backReply.sendType === 'forward' && form.receiveEmail.length === 0) {
-      receiveFlag = true;
-    }
-    if (subjectFlag && contentFlag && receiveFlag) {
-      resetForm();
-      close()
-      return;
-    }
-  }
-
-  ElMessageBox.confirm(t('saveDraftConfirm'), {
-    confirmButtonText: t('confirm'),
-    cancelButtonText: t('cancel'),
-    type: 'warning',
-    distinguishCancelAndClose: true
-  }).then(async () => {
-    const formData = {...toRaw(form)};
-    delete formData.draftId
-    delete formData.attachments
-    formData.createTime = dayjs().utc().format('YYYY-MM-DD HH:mm:ss');
-    const draftId = await db.value.draft.add({...formData})
-    db.value.att.add({draftId, attachments: toRaw(form.attachments)})
-    draftStore.refreshList++
-    show.value = false
-    await nextTick(() => {
-      resetForm()
-    })
-  }).catch((action) => {
-    if (action === 'cancel') {
-      show.value = false
-      resetForm()
-    }
-  })
-
+  show.value = false;
+  resetForm();
 }
 
 </script>
@@ -1120,16 +1445,18 @@ function close() {
     display: grid;
     grid-template-rows: auto 1fr;
     overflow: hidden;
-    @media (max-width: 1024px) {
+    @media (max-width: 1023px) {
       width: 100%;
-      height: 100%;
+      height: 100vh;
+      height: 100dvh;
       border-radius: 0;
       border: 0;
-      padding-top: 10px;
+      padding-top: calc(10px + env(safe-area-inset-top, 0px));
+      padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     }
 
-    @media (min-width: 1025px) {
-      height: min(800px, calc(100vh - 60px));
+    @media (min-width: 1024px) {
+      height: min(800px, calc(100dvh - 60px));
     }
 
     .title {
@@ -1403,5 +1730,110 @@ function close() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.title-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.draft-status-text {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.draft-status-retry {
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--el-color-danger);
+  cursor: pointer;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.recipient-input-wrap {
+  position: relative;
+}
+
+.contact-suggest-dropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  margin-top: 2px;
+  z-index: 40;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  box-shadow: var(--el-box-shadow-light);
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.contact-suggest-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+
+  &:hover,
+  &.is-active {
+    background: var(--el-fill-color-light);
+  }
+}
+
+.suggest-name {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.suggest-email {
+  color: var(--el-text-color-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>
+
+<style lang="scss">
+.undo-send-toast {
+  position: fixed;
+  left: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: var(--laca-accent);
+  color: var(--el-bg-color);
+  box-shadow: var(--el-box-shadow-light);
+  font-size: 13px;
+}
+
+.undo-toast-btn {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
 }
 </style>

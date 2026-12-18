@@ -2,6 +2,7 @@ import { S3Client, PutObjectCommand, DeleteObjectsCommand, GetObjectCommand } fr
 import settingService from './setting-service';
 import domainUtils from '../utils/domain-uitls';
 import { settingConst } from '../const/entity-const';
+import fileUtils from '../utils/file-utils';
 const s3Service = {
 
 	async putObj(c, key, content, metadata) {
@@ -83,13 +84,18 @@ const s3Service = {
 			Key: key
 		}));
 
-		return new Response(result.Body, {
-			headers: {
-				'Content-Type': result.ContentType || 'application/octet-stream',
-				'Content-Disposition': result.ContentDisposition || null,
-				'Cache-Control': result.CacheControl || null
-			}
-		});
+		const headers = {
+			'Content-Type': result.ContentType || 'application/octet-stream'
+		};
+		const safeDisp = fileUtils.sanitizeContentDisposition(result.ContentDisposition);
+		if (safeDisp) {
+			headers['Content-Disposition'] = safeDisp;
+		}
+		if (result.CacheControl) {
+			headers['Cache-Control'] = result.CacheControl;
+		}
+
+		return new Response(result.Body, { headers });
 	},
 
 

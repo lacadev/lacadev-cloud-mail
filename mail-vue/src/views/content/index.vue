@@ -1,5 +1,5 @@
 <template>
-  <div class="box">
+  <div class="box" @touchstart.passive="onSwipeTouchStart" @touchend="onSwipeTouchEnd">
     <div class="header-actions">
       <el-tooltip :content="$t('back')" placement="bottom" :show-after="300">
         <button type="button" class="icon-btn" :aria-label="$t('back')" @click="handleBack">
@@ -43,13 +43,33 @@
       </template>
 
       <template v-else>
+        <el-tooltip v-if="!isArchive && emailStore.contentData.delType === 'logic'" :content="$t('archive')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('archive')" @click="handleArchive">
+            <Icon icon="mdi:archive-arrow-down-outline" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="isArchive && emailStore.contentData.delType === 'logic'" :content="$t('moveToInbox')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('moveToInbox')" @click="handleUnarchive">
+            <Icon icon="mdi:inbox-arrow-down-outline" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="!isSnoozed && emailStore.contentData.delType === 'logic'" :content="$t('snooze')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn desktop-only-action" :aria-label="$t('snooze')" @click="openReaderSnooze">
+            <Icon icon="mdi:clock-alert-outline" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="isSnoozed && emailStore.contentData.delType === 'logic'" :content="$t('unsnooze')" placement="bottom" :show-after="300">
+          <button type="button" class="icon-btn" :aria-label="$t('unsnooze')" @click="handleUnsnooze">
+            <Icon icon="mdi:clock-remove-outline" width="18" height="18" />
+          </button>
+        </el-tooltip>
         <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="300">
           <button type="button" class="icon-btn" :aria-label="$t('delete')" @click="handleDelete">
             <Icon icon="uiw:delete" width="16" height="16" />
           </button>
         </el-tooltip>
         <el-tooltip v-if="emailStore.contentData.showSpam" :content="$t('reportSpam')" placement="bottom" :show-after="300">
-          <button type="button" class="icon-btn" :aria-label="$t('reportSpam')" @click="handleReportSpam">
+          <button type="button" class="icon-btn desktop-only-action" :aria-label="$t('reportSpam')" @click="handleReportSpam">
             <Icon icon="mdi:alert-octagon-outline" width="18" height="18" />
           </button>
         </el-tooltip>
@@ -65,18 +85,19 @@
           </button>
         </el-tooltip>
         <el-tooltip v-if="emailStore.contentData.showReply && canReplyAll && hasPerm('email:send')" :content="$t('replyAll')" placement="bottom" :show-after="300">
-          <button type="button" class="icon-btn" :aria-label="$t('replyAll')" @click="openReplyAll(activeEmail)">
+          <button type="button" class="icon-btn desktop-only-action" :aria-label="$t('replyAll')" @click="openReplyAll(activeEmail)">
             <Icon icon="material-symbols:reply-all-rounded" width="20" height="20" />
           </button>
         </el-tooltip>
         <el-tooltip v-if="emailStore.contentData.showReply && hasPerm('email:send')" :content="$t('forward')" placement="bottom" :show-after="300">
-          <button type="button" class="icon-btn" :aria-label="$t('forward')" @click="openForward(activeEmail)">
+          <button type="button" class="icon-btn desktop-only-action" :aria-label="$t('forward')" @click="openForward(activeEmail)">
             <Icon icon="iconoir:arrow-up-right" width="19" height="19" />
           </button>
         </el-tooltip>
       </template>
 
       <LabelPicker
+          ref="readerLabelPickerRef"
           v-if="!isScheduled && emailStore.contentData.delType === 'logic'"
           :email-ids="affectedThreadIds"
           :selected-emails="readerTargetEmails"
@@ -94,6 +115,30 @@
         </button>
         <template #dropdown>
           <el-dropdown-menu>
+            <el-dropdown-item v-if="!isTrash && !isSpam && !isSnoozed && emailStore.contentData.delType === 'logic'" command="snooze" class="mobile-overflow-item">
+              <div class="reader-menu-item">
+                <Icon icon="mdi:clock-alert-outline" width="16" height="16" />
+                <span>{{ $t('snooze') }}</span>
+              </div>
+            </el-dropdown-item>
+            <el-dropdown-item v-if="!isTrash && !isSpam && emailStore.contentData.showSpam" command="spam" class="mobile-overflow-item">
+              <div class="reader-menu-item">
+                <Icon icon="mdi:alert-octagon-outline" width="16" height="16" />
+                <span>{{ $t('reportSpam') }}</span>
+              </div>
+            </el-dropdown-item>
+            <el-dropdown-item v-if="!isTrash && !isSpam && emailStore.contentData.showReply && canReplyAll && hasPerm('email:send')" command="replyAll" class="mobile-overflow-item">
+              <div class="reader-menu-item">
+                <Icon icon="material-symbols:reply-all-rounded" width="16" height="16" />
+                <span>{{ $t('replyAll') }}</span>
+              </div>
+            </el-dropdown-item>
+            <el-dropdown-item v-if="!isTrash && !isSpam && emailStore.contentData.showReply && hasPerm('email:send')" command="forward" class="mobile-overflow-item">
+              <div class="reader-menu-item">
+                <Icon icon="iconoir:arrow-up-right" width="16" height="16" />
+                <span>{{ $t('forward') }}</span>
+              </div>
+            </el-dropdown-item>
             <el-dropdown-item command="downloadEml">
               <div class="reader-menu-item">
                 <Icon icon="mdi:download-outline" width="16" height="16" />
@@ -291,15 +336,17 @@
         show-progress
         @close="showPreview = false"
     />
+    <SnoozeDialog ref="snoozeDialogRef" @confirm="onReaderSnoozeConfirm" />
   </div>
 </template>
 <script setup>
 import ShadowHtml from '@/components/shadow-html/index.vue'
 import loading from '@/components/loading/index.vue'
+import SnoozeDialog from '@/components/snooze-dialog/index.vue'
 import {reactive, ref, watch, computed, onMounted, onUnmounted} from "vue";
 import {useRouter, useRoute} from 'vue-router'
 import {ElMessage, ElMessageBox} from 'element-plus'
-import {emailDelete, emailRead, emailRestore, emailPermanentDelete, emailMarkSpam, emailMarkNotSpam, emailThread, emailCancelScheduled, emailDetail} from "@/request/email.js";
+import {emailDelete, emailRead, emailRestore, emailPermanentDelete, emailMarkSpam, emailMarkNotSpam, emailThread, emailCancelScheduled, emailDetail, emailArchive, emailUnarchive, emailSnooze, emailUnsnooze} from "@/request/email.js";
 import {Icon} from "@iconify/vue";
 import {useEmailStore} from "@/store/email.js";
 import {useAccountStore} from "@/store/account.js";
@@ -341,7 +388,11 @@ const expandedIds = reactive(new Set())
 
 const isTrash = computed(() => Boolean(emailStore.contentData.isTrash))
 const isSpam = computed(() => Boolean(emailStore.contentData.isSpam))
+const isArchive = computed(() => Boolean(emailStore.contentData.isArchive) || email?.folder === 'archive')
+const isSnoozed = computed(() => Boolean(emailStore.contentData.isSnoozed) || Boolean(email?.snoozeUntil && Number(email.snoozeUntil) > Date.now()))
 const isScheduled = computed(() => Boolean(emailStore.contentData.isScheduled))
+const snoozeDialogRef = ref(null)
+const readerLabelPickerRef = ref(null)
 const shouldExpandThread = computed(() => Boolean(emailStore.contentData.expandThread) || threadMessages.value.length > 1)
 const affectedThreadIds = computed(() => {
   if (!email?.emailId) return [];
@@ -403,6 +454,22 @@ async function removeSingleLabel(labelId) {
 }
 
 async function handleMoreCommand(cmd) {
+  if (cmd === 'snooze') {
+    openReaderSnooze()
+    return
+  }
+  if (cmd === 'spam') {
+    handleReportSpam()
+    return
+  }
+  if (cmd === 'replyAll') {
+    openReplyAll(activeEmail.value)
+    return
+  }
+  if (cmd === 'forward') {
+    openForward(activeEmail.value)
+    return
+  }
   if (cmd === 'downloadEml') {
     const target = activeEmail.value || email
     if (!target?.emailId) return
@@ -420,6 +487,96 @@ async function handleMoreCommand(cmd) {
       subject: ''
     }
     router.push({ name: 'setting' })
+  }
+}
+
+async function handleArchive() {
+  await emailArchive([email.emailId], shouldExpandThread.value)
+  ElMessage({ message: t('archivedMsg'), type: 'success', plain: true })
+  emailStore.emailScroll?.refreshList?.()
+  emailStore.archiveScroll?.refreshList?.()
+  handleBack()
+}
+
+async function handleUnarchive() {
+  await emailUnarchive([email.emailId], shouldExpandThread.value)
+  ElMessage({ message: t('movedToInboxMsg'), type: 'success', plain: true })
+  emailStore.archiveScroll?.refreshList?.()
+  emailStore.emailScroll?.refreshList?.()
+  handleBack()
+}
+
+function openReaderSnooze() {
+  snoozeDialogRef.value?.open?.([email.emailId])
+}
+
+async function onReaderSnoozeConfirm({ snoozeUntil }) {
+  await emailSnooze([email.emailId], snoozeUntil, shouldExpandThread.value)
+  ElMessage({ message: t('snoozedMsg'), type: 'success', plain: true })
+  emailStore.emailScroll?.refreshList?.()
+  emailStore.snoozedScroll?.refreshList?.()
+  handleBack()
+}
+
+async function handleUnsnooze() {
+  await emailUnsnooze([email.emailId], shouldExpandThread.value)
+  ElMessage({ message: t('unsnoozedMsg'), type: 'success', plain: true })
+  emailStore.snoozedScroll?.refreshList?.()
+  emailStore.emailScroll?.refreshList?.()
+  handleBack()
+}
+
+// Mobile left-edge swipe right to go back
+let swipeStartX = 0
+let swipeStartY = 0
+let swipeValid = false
+
+function onSwipeTouchStart(e) {
+  const touch = e.touches?.[0]
+  if (!touch || touch.clientX > 28) {
+    swipeValid = false
+    return
+  }
+  swipeStartX = touch.clientX
+  swipeStartY = touch.clientY
+  swipeValid = true
+}
+
+function onSwipeTouchEnd(e) {
+  if (!swipeValid) return
+  swipeValid = false
+  const touch = e.changedTouches?.[0]
+  if (!touch) return
+  const dx = touch.clientX - swipeStartX
+  const dy = Math.abs(touch.clientY - swipeStartY)
+  if (dx > 70 && dy < 50) {
+    handleBack()
+  }
+}
+
+function onReaderShortcut(ev) {
+  if (!hasEmail.value) return
+  const action = ev?.detail?.action
+  if (!action) return
+  if (action === 'reply' && emailStore.contentData.showReply && hasPerm('email:send')) {
+    openReply(activeEmail.value)
+  } else if (action === 'reply-all' && emailStore.contentData.showReply && canReplyAll.value && hasPerm('email:send')) {
+    openReplyAll(activeEmail.value)
+  } else if (action === 'forward' && emailStore.contentData.showReply && hasPerm('email:send')) {
+    openForward(activeEmail.value)
+  } else if (action === 'archive' && !isArchive.value && !isTrash.value && !isSpam.value && emailStore.contentData.delType === 'logic') {
+    handleArchive()
+  } else if (action === 'snooze' && !isSnoozed.value && !isTrash.value && !isSpam.value && emailStore.contentData.delType === 'logic') {
+    openReaderSnooze()
+  } else if (action === 'spam' && emailStore.contentData.showSpam && !isSpam.value) {
+    handleReportSpam()
+  } else if (action === 'delete' && hasPerm('email:delete')) {
+    handleDelete()
+  } else if (action === 'star' && emailStore.contentData.showStar) {
+    changeStar()
+  } else if (action === 'label') {
+    const btn = readerLabelPickerRef.value?.$el?.querySelector?.('button')
+    btn?.click?.()
   }
 }
 
@@ -512,9 +669,11 @@ watch(() => route.query?.emailId, (newId) => {
 
 onMounted(() => {
   loadCurrentEmail();
+  window.addEventListener('cloudmail:shortcut', onReaderShortcut);
 })
 
 onUnmounted(() => {
+  window.removeEventListener('cloudmail:shortcut', onReaderShortcut);
   emailStore.contentData.showUnread = false;
 })
 
@@ -1100,6 +1259,20 @@ const handleDelete = () => {
   &:hover {
     opacity: 1;
     background: rgba(0, 0, 0, 0.08);
+  }
+}
+
+.mobile-overflow-item {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .desktop-only-action {
+    display: none !important;
+  }
+
+  .mobile-overflow-item {
+    display: flex;
   }
 }
 

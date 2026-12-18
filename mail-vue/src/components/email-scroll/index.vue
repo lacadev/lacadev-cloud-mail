@@ -18,6 +18,7 @@
           </el-tooltip>
 
           <LabelPicker
+              ref="batchLabelPickerRef"
               v-if="canShowLabelPicker"
               :email-ids="getSelectedMailsIds()"
               :selected-emails="getSelectedMails()"
@@ -26,7 +27,27 @@
           />
 
           <slot name="selection-actions" :selected-ids="getSelectedMailsIds()" :clear-selection="clearSelection">
-            <template v-if="allowBatch">
+            <template v-if="effectiveAllowBatch">
+              <el-tooltip v-if="canArchive" :content="$t('archive')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('archive')" @click="handleArchiveRows(getSelectedMailsIds())">
+                  <Icon icon="mdi:archive-arrow-down-outline" width="18" height="18" />
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="props.showUnarchive" :content="$t('moveToInbox')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('moveToInbox')" @click="handleUnarchiveRows(getSelectedMailsIds())">
+                  <Icon icon="mdi:inbox-arrow-down-outline" width="18" height="18" />
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="canSnooze" :content="$t('snooze')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('snooze')" @click="openSnoozePicker(getSelectedMailsIds())">
+                  <Icon icon="mdi:clock-alert-outline" width="18" height="18" />
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="props.showUnsnooze" :content="$t('unsnooze')" placement="bottom" :show-after="300">
+                <button type="button" class="icon-btn" :aria-label="$t('unsnooze')" @click="handleUnsnoozeRows(getSelectedMailsIds())">
+                  <Icon icon="mdi:clock-remove-outline" width="18" height="18" />
+                </button>
+              </el-tooltip>
               <el-tooltip v-if="showUnread" :content="$t('markAsRead')" placement="bottom" :show-after="300">
                 <button type="button" class="icon-btn" :aria-label="$t('markAsRead')" @click="handleBatchAction('read')">
                   <Icon icon="fluent:mail-read-20-regular" width="20" height="20" />
@@ -90,8 +111,9 @@
               <Icon icon="ion:reload" width="17" height="17" />
             </button>
           </el-tooltip>
-          <div v-if="searchable" class="search-wrap">
+          <div v-if="effectiveSearchable" class="search-wrap">
             <el-input
+                ref="searchInputRef"
                 v-model="searchInput"
                 class="search-input"
                 size="small"
@@ -120,7 +142,51 @@
 
     <slot name="banner"></slot>
 
-    <div ref="scroll" class="scroll">
+    <!-- Pull-to-refresh indicator (touch devices) -->
+    <div v-if="pullDistance > 0" class="pull-refresh-bar" :style="{ height: Math.min(pullDistance, 52) + 'px' }">
+      <span>{{ pullDistance >= 48 ? $t('releaseToRefresh') : $t('pullToRefresh') }}</span>
+    </div>
+
+    <!-- Snooze Reminders Group ("Nhắc lại") on page 1 of Inbox -->
+    <div v-if="props.type === 'email' && !activeSearchQuery && reminders.length > 0" class="reminders-group">
+      <div class="reminders-header">
+        <Icon icon="mdi:bell-ring-outline" width="15" height="15" />
+        <span>{{ $t('remindersGroupTitle') }} ({{ reminders.length }})</span>
+      </div>
+      <div
+        v-for="rem in reminders"
+        :key="'rem-' + rem.emailId"
+        class="reminder-row"
+        :class="{ 'is-unread': isUnread(rem) }"
+        @click="jumpDetails(rem)"
+      >
+        <span class="unread-indicator" v-if="isUnread(rem)" aria-hidden="true" />
+        <div class="reminder-main">
+          <span class="reminder-sender">{{ rem.name || rem.sendEmail }}</span>
+          <span class="reminder-subject">{{ rem.subject || '(' + $t('noSubject') + ')' }}</span>
+        </div>
+        <div class="reminder-actions" @click.stop>
+          <el-tooltip :content="$t('archive')" placement="top" :show-after="300">
+            <button type="button" class="icon-btn" :aria-label="$t('archive')" @click="handleArchiveRows([rem.emailId])">
+              <Icon icon="mdi:archive-arrow-down-outline" width="16" height="16" />
+            </button>
+          </el-tooltip>
+          <el-tooltip :content="$t('snooze')" placement="top" :show-after="300">
+            <button type="button" class="icon-btn" :aria-label="$t('snooze')" @click="openSnoozePicker([rem.emailId])">
+              <Icon icon="mdi:clock-alert-outline" width="16" height="16" />
+            </button>
+          </el-tooltip>
+        </div>
+      </div>
+    </div>
+
+    <div
+      ref="scroll"
+      class="scroll"
+      @touchstart.passive="onPullTouchStart"
+      @touchmove.passive="onPullTouchMove"
+      @touchend="onPullTouchEnd"
+    >
       <UseVirtualList ref="scrollbarRef"
                         @scroll="onScroll"
                         :list="list"
@@ -130,8 +196,8 @@
                         v-if="!loading && !(firstLoad && showFirstLoading) && emailList.length > 0"
                         :key="keyCount"
         >
-          <template #default="{ data: item }" >
-            <div :class="['email-row', props.type, { 'is-unread': isUnread(item), 'is-read': props.showUnread && !isUnread(item) }]"
+          <template #default="{ data: item, index: rowIdx }" >
+            <div :class="['email-row', props.type, { 'is-unread': isUnread(item), 'is-read': props.showUnread && !isUnread(item), 'is-kbd-focused': focusedIndex === rowIdx }]"
                  :data-checked="item.checked"
                  @click="jumpDetails(item)"
                  @touchstart.passive="onRowTouchStart(item)"
@@ -309,7 +375,36 @@
                       </button>
                     </el-tooltip>
                   </template>
+                  <template v-else-if="props.type === 'archive'">
+                    <el-tooltip :content="$t('moveToInbox')" placement="top" :show-after="300">
+                      <button type="button" class="icon-btn" :aria-label="$t('moveToInbox')" @click="handleUnarchiveRows([item.emailId])">
+                        <Icon icon="mdi:inbox-arrow-down-outline" width="18" height="18"/>
+                      </button>
+                    </el-tooltip>
+                    <el-tooltip v-if="canDeleteRow" :content="$t('delete')" placement="top" :show-after="300">
+                      <button type="button" class="icon-btn" :aria-label="$t('delete')" @click="quickDelete(item)">
+                        <Icon icon="uiw:delete" width="15" height="15"/>
+                      </button>
+                    </el-tooltip>
+                  </template>
+                  <template v-else-if="props.type === 'snoozed'">
+                    <el-tooltip :content="$t('unsnooze')" placement="top" :show-after="300">
+                      <button type="button" class="icon-btn" :aria-label="$t('unsnooze')" @click="handleUnsnoozeRows([item.emailId])">
+                        <Icon icon="mdi:clock-remove-outline" width="18" height="18"/>
+                      </button>
+                    </el-tooltip>
+                  </template>
                   <template v-else>
+                    <el-tooltip v-if="canArchive" :content="$t('archive')" placement="top" :show-after="300">
+                      <button type="button" class="icon-btn" :aria-label="$t('archive')" @click="handleArchiveRows([item.emailId])">
+                        <Icon icon="mdi:archive-arrow-down-outline" width="17" height="17"/>
+                      </button>
+                    </el-tooltip>
+                    <el-tooltip v-if="canSnooze" :content="$t('snooze')" placement="top" :show-after="300">
+                      <button type="button" class="icon-btn" :aria-label="$t('snooze')" @click="openSnoozePicker([item.emailId])">
+                        <Icon icon="mdi:clock-alert-outline" width="17" height="17"/>
+                      </button>
+                    </el-tooltip>
                     <el-tooltip
                         v-if="showStar && (allowStar || item.isStar)"
                         :content="item.isStar ? $t('unstar') : $t('star')"
@@ -525,6 +620,7 @@
         </el-dropdown-menu>
       </template>
     </el-dropdown>
+    <SnoozeDialog ref="snoozeDialogRef" @confirm="onSnoozeConfirm" />
   </div>
 </template>
 
@@ -533,6 +629,7 @@ import {Icon} from "@iconify/vue";
 import skeletonBlock from "@/components/email-scroll/skeleton/index.vue"
 import EmptyState from "@/components/empty-state/index.vue"
 import LabelPicker from "@/components/label-picker/index.vue"
+import SnoozeDialog from "@/components/snooze-dialog/index.vue"
 import { getLabelColorStyle, useLabelStore } from "@/store/label.js"
 import {computed, onActivated, reactive, ref, watch, nextTick, onMounted, onUnmounted } from "vue";
 import {useEmailStore} from "@/store/email.js";
@@ -543,7 +640,7 @@ import {sleep} from "@/utils/time-utils.js"
 import {fromNow, formatDetailDate} from "@/utils/day.js";
 import {useI18n} from "vue-i18n";
 import {EmailUnreadEnum} from "@/enums/email-enum.js";
-import {emailBatch} from "@/request/email.js";
+import {emailBatch, emailArchive, emailUnarchive, emailSnooze, emailUnsnooze, emailSearch} from "@/request/email.js";
 import { UseVirtualList } from '@vueuse/components'
 import { useScroll } from '@vueuse/core'
 
@@ -628,6 +725,34 @@ const props = defineProps({
   threadMode: {
     type: Boolean,
     default: false
+  },
+  enableBatch: {
+    type: Boolean,
+    default: false
+  },
+  enableSearch: {
+    type: Boolean,
+    default: false
+  },
+  searchFolder: {
+    type: String,
+    default: ''
+  },
+  showArchive: {
+    type: Boolean,
+    default: null
+  },
+  showUnarchive: {
+    type: Boolean,
+    default: false
+  },
+  showSnooze: {
+    type: Boolean,
+    default: null
+  },
+  showUnsnooze: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -667,6 +792,18 @@ const activeSearchQuery = ref('');
 const searchNextCursor = ref(0);
 let searchDebounceTimer = null;
 const effectiveThreadMode = computed(() => props.threadMode && !activeSearchQuery.value);
+const effectiveAllowBatch = computed(() => props.allowBatch || props.enableBatch);
+const effectiveSearchable = computed(() => props.searchable || props.enableSearch);
+const canArchive = computed(() => props.showArchive !== null ? props.showArchive : props.type === 'email');
+const canSnooze = computed(() => props.showSnooze !== null ? props.showSnooze : props.type === 'email');
+const reminders = ref([]);
+const snoozeDialogRef = ref(null);
+const searchInputRef = ref(null);
+const batchLabelPickerRef = ref(null);
+const focusedIndex = ref(-1);
+const pullDistance = ref(0);
+let pullStartY = 0;
+let pullTracking = false;
 const canDeleteRow = computed(() => props.type === 'draft' || hasPerm('email:delete') || (props.type === 'all-email' && hasPerm('all-email:delete')));
 const emptyTitleText = computed(() => props.emptyTitle || t('noMessagesFound'));
 const emptyDescText = computed(() => {
@@ -726,6 +863,7 @@ function handleWheel() {
 onMounted(() => {
   window.addEventListener('resize', handleResize);
   window.addEventListener('wheel', handleWheel);
+  window.addEventListener('cloudmail:shortcut', onShortcutEvent);
   timer = setInterval(() => {
     emailList.forEach(email => {
       email.formatCreateTime = props.type === 'scheduled' && email.sendAt
@@ -738,10 +876,165 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize);
   window.removeEventListener('wheel', handleWheel);
+  window.removeEventListener('cloudmail:shortcut', onShortcutEvent);
   clearTimeout(longPressTimer);
   clearTimeout(searchDebounceTimer);
   clearInterval(timer)
 })
+
+function syncAppBadge(unreadCount) {
+  const n = Math.max(0, Number(unreadCount || 0));
+  emailStore.inboxUnreadCount = n;
+  try {
+    if (n > 0 && typeof navigator?.setAppBadge === 'function') {
+      navigator.setAppBadge(n).catch(() => {});
+    } else if (n === 0 && typeof navigator?.clearAppBadge === 'function') {
+      navigator.clearAppBadge().catch(() => {});
+    }
+  } catch (_) {}
+}
+
+async function handleArchiveRows(ids) {
+  if (!ids || ids.length === 0) return;
+  await emailArchive(ids, effectiveThreadMode.value);
+  ElMessage({ message: t('archivedMsg'), type: 'success', plain: true });
+  clearSelection();
+  reminders.value = reminders.value.filter(r => !ids.includes(r.emailId));
+  deleteEmail(ids);
+  emailStore.archiveScroll?.refreshList?.();
+}
+
+async function handleUnarchiveRows(ids) {
+  if (!ids || ids.length === 0) return;
+  await emailUnarchive(ids, effectiveThreadMode.value);
+  ElMessage({ message: t('movedToInboxMsg'), type: 'success', plain: true });
+  clearSelection();
+  deleteEmail(ids);
+  emailStore.emailScroll?.refreshList?.();
+}
+
+function openSnoozePicker(ids) {
+  if (!ids || ids.length === 0) return;
+  snoozeDialogRef.value?.open?.(ids);
+}
+
+async function onSnoozeConfirm({ snoozeUntil, payload }) {
+  const ids = Array.isArray(payload) ? payload : [];
+  if (ids.length === 0) return;
+  await emailSnooze(ids, snoozeUntil, effectiveThreadMode.value);
+  ElMessage({ message: t('snoozedMsg'), type: 'success', plain: true });
+  clearSelection();
+  reminders.value = reminders.value.filter(r => !ids.includes(r.emailId));
+  deleteEmail(ids);
+  emailStore.snoozedScroll?.refreshList?.();
+}
+
+async function handleUnsnoozeRows(ids) {
+  if (!ids || ids.length === 0) return;
+  await emailUnsnooze(ids, effectiveThreadMode.value);
+  ElMessage({ message: t('unsnoozedMsg'), type: 'success', plain: true });
+  clearSelection();
+  deleteEmail(ids);
+  emailStore.emailScroll?.refreshList?.();
+}
+
+// Pull-to-refresh on touch devices
+function onPullTouchStart(e) {
+  const el = scroll.value?.querySelector?.('.virtual') || scroll.value;
+  if (!el || el.scrollTop > 2) {
+    pullTracking = false;
+    return;
+  }
+  pullTracking = true;
+  pullStartY = e.touches?.[0]?.clientY || 0;
+  pullDistance.value = 0;
+}
+
+function onPullTouchMove(e) {
+  if (!pullTracking) return;
+  const currentY = e.touches?.[0]?.clientY || 0;
+  const dy = currentY - pullStartY;
+  if (dy > 8) {
+    pullDistance.value = Math.min(72, Math.round((dy - 8) * 0.55));
+  } else {
+    pullDistance.value = 0;
+  }
+}
+
+function onPullTouchEnd() {
+  if (pullTracking && pullDistance.value >= 48) {
+    refresh();
+  }
+  pullTracking = false;
+  pullDistance.value = 0;
+}
+
+// Keyboard shortcuts handler when this list is active/visible
+function onShortcutEvent(ev) {
+  if (!scroll.value || scroll.value.offsetParent === null) return;
+  const action = ev?.detail?.action;
+  if (!action) return;
+
+  if (action === 'focus-search') {
+    searchInputRef.value?.focus?.();
+    return;
+  }
+  if (emailList.length === 0) return;
+
+  if (action === 'next') {
+    focusedIndex.value = Math.min(emailList.length - 1, focusedIndex.value + 1);
+    return;
+  }
+  if (action === 'prev') {
+    focusedIndex.value = Math.max(0, focusedIndex.value <= 0 ? 0 : focusedIndex.value - 1);
+    return;
+  }
+
+  const targetIds = getSelectedMailsIds();
+  const focusedItem = focusedIndex.value >= 0 ? emailList[focusedIndex.value] : emailList[0];
+  const ids = targetIds.length > 0 ? targetIds : (focusedItem ? [focusedItem.emailId] : []);
+
+  if (action === 'open' && focusedItem) {
+    jumpDetails(focusedItem);
+  } else if (action === 'select' && focusedItem) {
+    focusedItem.checked = !focusedItem.checked;
+  } else if (action === 'star' && focusedItem && props.showStar) {
+    starChange(focusedItem);
+  } else if (action === 'archive' && canArchive.value && ids.length > 0) {
+    handleArchiveRows(ids);
+  } else if (action === 'snooze' && canSnooze.value && ids.length > 0) {
+    openSnoozePicker(ids);
+  } else if (action === 'spam' && props.allowSpam && ids.length > 0) {
+    emitMarkSpam(ids);
+  } else if (action === 'delete' && canDeleteRow.value && ids.length > 0) {
+    if (targetIds.length > 0) handleDelete();
+    else if (focusedItem) quickDelete(focusedItem);
+  } else if (action === 'mark-read' && props.showUnread && ids.length > 0) {
+    if (effectiveAllowBatch.value) {
+      emailBatch(ids, 'read', effectiveThreadMode.value).then(() => {
+        localRead(ids);
+        clearSelection();
+      });
+    } else if (props.emailRead) {
+      props.emailRead(ids, effectiveThreadMode.value);
+      localRead(ids);
+    }
+  } else if (action === 'mark-unread' && props.showUnread && ids.length > 0 && effectiveAllowBatch.value) {
+    emailBatch(ids, 'unread', effectiveThreadMode.value).then(() => {
+      ids.forEach(id => {
+        const idx = emailList.findIndex(m => m.emailId === id);
+        if (idx > -1) emailList[idx].unread = EmailUnreadEnum.UNREAD;
+      });
+      clearSelection();
+    });
+  } else if (action === 'label' && focusedItem && targetIds.length === 0) {
+    focusedItem.checked = true;
+    nextTick(() => {
+      const btn = batchLabelPickerRef.value?.$el?.querySelector?.('button');
+      btn?.click?.();
+    });
+  }
+}
 
 watch(searchInput, (val) => {
   clearTimeout(searchDebounceTimer);
@@ -1365,13 +1658,15 @@ function getEmailList(refresh = false) {
   }
   let start = Date.now();
 
-  const isSearching = Boolean(activeSearchQuery.value && props.searchFn);
+  const isSearching = Boolean(activeSearchQuery.value && (props.searchFn || props.searchFolder));
   if (refresh) {
     searchNextCursor.value = 0;
   }
 
   const fetchPromise = isSearching
-    ? props.searchFn(activeSearchQuery.value, refresh ? 0 : searchNextCursor.value, queryParam.size)
+    ? (props.searchFn
+        ? props.searchFn(activeSearchQuery.value, refresh ? 0 : searchNextCursor.value, queryParam.size)
+        : emailSearch(activeSearchQuery.value, 0, 1, refresh ? 0 : searchNextCursor.value, queryParam.size, 0, props.searchFolder))
     : props.getEmailList(emailId, queryParam.size);
 
   fetchPromise.then(async data => {
@@ -1388,8 +1683,18 @@ function getEmailList(refresh = false) {
     }));
 
 
-    if (refresh) {
-      emailList.length = 0
+    if (refresh || !emailId) {
+      if (refresh) emailList.length = 0;
+      if (Array.isArray(data.reminders)) {
+        const remCopy = data.reminders.map(item => ({ ...item, checked: false }));
+        handleList(remCopy);
+        reminders.value = remCopy;
+      } else if (refresh) {
+        reminders.value = [];
+      }
+      if (props.type === 'email' && !isSearching && data.unreadCount !== undefined) {
+        syncAppBadge(data.unreadCount);
+      }
     }
 
     if (!isSearching) {
@@ -2125,6 +2430,95 @@ ul {
   list-style: none;
   padding: 0;
   margin: 0;
+}
+
+.email-row.is-kbd-focused {
+  outline: 2px solid var(--laca-accent);
+  outline-offset: -2px;
+  background: var(--el-fill-color-light);
+}
+
+.pull-refresh-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  background: var(--el-fill-color-lighter);
+  overflow: hidden;
+  transition: height 120ms ease;
+}
+
+.reminders-group {
+  border-bottom: 1px solid var(--el-border-color);
+  background: var(--el-fill-color-lighter);
+}
+
+.reminders-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+}
+
+.reminder-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px 8px 22px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  background: var(--el-bg-color);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--el-fill-color-light);
+  }
+
+  &.is-unread .reminder-sender,
+  &.is-unread .reminder-subject {
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+  }
+}
+
+.reminder-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.reminder-sender {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+
+.reminder-subject {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.reminder-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 </style>

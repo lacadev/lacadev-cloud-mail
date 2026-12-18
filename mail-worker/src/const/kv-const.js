@@ -5,7 +5,12 @@ const KvConst = {
 	ANALYSIS_ECHARTS: 'analysis_echarts:',
 	PUBLIC_KEY: "public_key:",
 	AUTO_REPLY: 'auto_reply:',
-	ORPHAN_CLEANUP_CURSOR: 'orphan_cleanup_cursor:'
+	ORPHAN_CLEANUP_CURSOR: 'orphan_cleanup_cursor:',
+	TOTP_SETUP: 'totp_setup:',
+	LOGIN_2FA_TICKET: 'login_2fa_ticket:',
+	KNOWN_DEVICES: 'known_devices:',
+	LOGIN_ALERT: 'login_alert:',
+	SESSION_ACTIVE: 'session_active:'
 }
 
 export default KvConst;

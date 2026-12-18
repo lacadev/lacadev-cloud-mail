@@ -26,14 +26,11 @@
                 <span class="value-text">{{ userStore.user.email }}</span>
               </div>
             </div>
-            <div class="setting-row">
-              <div class="row-label">{{ $t('password') }}</div>
-              <div class="row-value">
-                <el-button size="small" @click="pwdShow = true">{{ $t('changePwdBtn') }}</el-button>
-              </div>
-            </div>
           </div>
         </div>
+
+        <!-- Card 1b: Security (Password, 2FA, Sessions, Activity) -->
+        <SecurityCard ref="securityCardRef" />
 
         <!-- Card 2: Preferences -->
         <div class="settings-card">
@@ -64,6 +61,49 @@
                     @change="changeThreadMode"
                 />
                 <span class="pref-desc">{{ $t('threadModeDesc') }}</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="row-label">{{ $t('undoSendLabel') }}</div>
+              <div class="row-value">
+                <el-select
+                    v-model="undoSendSeconds"
+                    class="language-select"
+                    :disabled="prefsExtraLoading"
+                    @change="changeUndoSendSeconds"
+                >
+                  <el-option :label="$t('undoSendOff')" :value="0" />
+                  <el-option :label="$t('undoSendSec', { n: 5 })" :value="5" />
+                  <el-option :label="$t('undoSendSec', { n: 10 })" :value="10" />
+                  <el-option :label="$t('undoSendSec', { n: 20 })" :value="20" />
+                  <el-option :label="$t('undoSendSec', { n: 30 })" :value="30" />
+                </el-select>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="row-label">{{ $t('autoAddContactsLabel') }}</div>
+              <div class="row-value pref-toggle-row">
+                <el-switch
+                    v-model="autoAddContacts"
+                    :active-value="1"
+                    :inactive-value="0"
+                    :loading="prefsExtraLoading"
+                    @change="changeAutoAddContacts"
+                />
+                <span class="pref-desc">{{ $t('autoAddContactsDesc') }}</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="row-label">{{ $t('keyboardShortcutsLabel') }}</div>
+              <div class="row-value pref-toggle-row">
+                <el-switch
+                    v-model="keyboardShortcuts"
+                    :active-value="1"
+                    :inactive-value="0"
+                    :loading="prefsExtraLoading"
+                    @change="changeKeyboardShortcuts"
+                />
+                <span class="pref-desc">{{ $t('keyboardShortcutsDesc') }}</span>
               </div>
             </div>
           </div>
@@ -208,6 +248,9 @@
             </div>
           </div>
         </div>
+
+        <!-- Card 3b: Quick Reply Templates -->
+        <ReplyTemplatesCard />
 
         <!-- Card 4: Auto-Reply (Out of Office) -->
         <div class="settings-card">
@@ -379,6 +422,32 @@
           </div>
         </div>
 
+        <!-- Card 6b: Install App (PWA) — hidden when already running standalone -->
+        <div v-if="canShowInstallCard" class="settings-card">
+          <div class="card-title">{{ $t('pwaInstallTitle') }}</div>
+          <div class="card-content">
+            <div class="setting-row">
+              <div class="row-label">{{ $t('pwaInstallAppLabel') }}</div>
+              <div class="row-value">
+                <div v-if="canPromptInstall" class="pwa-install-row">
+                  <el-button size="small" type="primary" @click="handleInstallApp">
+                    <Icon icon="mdi:cellphone-arrow-down" width="15" height="15" style="margin-right: 4px" />
+                    <span>{{ $t('pwaInstallBtn') }}</span>
+                  </el-button>
+                  <span class="pref-desc">{{ $t('pwaInstallDesc') }}</span>
+                </div>
+                <div v-else-if="isIos" class="pwa-ios-guide-box">
+                  <div class="pwa-ios-guide-line">
+                    <span>{{ $t('pwaIosGuidePrefix') }}</span>
+                    <Icon icon="ion:share-outline" width="16" height="16" class="pwa-ios-share-icon" />
+                    <span>{{ $t('pwaIosGuideSuffix') }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Card 7: Notifications (Web Push) — hidden when server has no VAPID keys -->
         <div v-if="pushConfigState.enabled" class="settings-card">
           <div class="card-title">{{ $t('notificationsSection') }}</div>
@@ -386,15 +455,30 @@
             <div class="setting-row">
               <div class="row-label">{{ $t('pushEnableDevice') }}</div>
               <div class="row-value pref-toggle-row">
-                <el-switch
-                    v-model="pushDeviceEnabled"
-                    :loading="pushToggleLoading"
-                    :disabled="!pushSupported || pushPermission === 'denied'"
-                    @change="handlePushToggle"
-                />
-                <span v-if="!pushSupported" class="pref-desc">{{ $t('pushUnsupportedDesc') }}</span>
-                <span v-else-if="pushPermission === 'denied'" class="pref-desc push-blocked-text">{{ $t('pushBlockedDesc') }}</span>
-                <span v-else class="pref-desc">{{ $t('pushDeviceDesc') }}</span>
+                <template v-if="isIosUnsupportedPush">
+                  <span class="pref-desc push-blocked-text">{{ $t('pushIosUnsupportedDesc') }}</span>
+                </template>
+                <template v-else-if="isIosNeedsInstallForPush">
+                  <div class="pwa-ios-guide-box">
+                    <div class="pwa-ios-guide-title">{{ $t('pushIosInstallRequired') }}</div>
+                    <div class="pwa-ios-guide-line">
+                      <span>{{ $t('pwaIosGuidePrefix') }}</span>
+                      <Icon icon="ion:share-outline" width="16" height="16" class="pwa-ios-share-icon" />
+                      <span>{{ $t('pwaIosGuideSuffix') }}</span>
+                    </div>
+                  </div>
+                </template>
+                <template v-else>
+                  <el-switch
+                      v-model="pushDeviceEnabled"
+                      :loading="pushToggleLoading"
+                      :disabled="!pushSupported || pushPermission === 'denied'"
+                      @change="handlePushToggle"
+                  />
+                  <span v-if="!pushSupported" class="pref-desc">{{ $t('pushUnsupportedDesc') }}</span>
+                  <span v-else-if="pushPermission === 'denied'" class="pref-desc push-blocked-text">{{ $t('pushBlockedDesc') }}</span>
+                  <span v-else class="pref-desc">{{ $t('pushDeviceDesc') }}</span>
+                </template>
               </div>
             </div>
             <div class="setting-row">
@@ -441,6 +525,7 @@
                   <el-option :label="$t('inbox')" value="folder:inbox" />
                   <el-option :label="$t('sent')" value="folder:sent" />
                   <el-option :label="$t('starred')" value="folder:starred" />
+                  <el-option :label="$t('archive')" value="folder:archive" />
                   <el-option :label="$t('spam')" value="folder:spam" />
                   <el-option :label="$t('trash')" value="folder:trash" />
                   <el-option :label="$t('allMail')" value="folder:all" />
@@ -523,6 +608,8 @@ import tinyEditor from "@/components/tiny-editor/index.vue";
 import ShadowHtml from "@/components/shadow-html/index.vue";
 import SignatureTemplateDialog from "@/components/signature-template-dialog/index.vue";
 import FilterRuleDialog from "@/components/filter-rule-dialog/index.vue";
+import SecurityCard from "@/components/security-card/index.vue";
+import ReplyTemplatesCard from "@/components/reply-templates-card/index.vue";
 import {parseTemplateJson, serializeTemplateData} from "@/utils/signature-template.js";
 import {filterRuleList, filterRuleAdd, filterRuleSet, filterRuleReorder, filterRuleDelete} from "@/request/filter-rule.js";
 import {exportCount, downloadMbox} from "@/request/export.js";
@@ -538,6 +625,14 @@ import {useI18n} from "vue-i18n";
 import {useSettingStore} from "@/store/setting.js";
 import {hasPerm} from "@/perm/perm.js";
 import {sanitizeSignatureHtml} from "@/utils/sanitize-email.js";
+import {
+  canShowInstallCard,
+  canPromptInstall,
+  isIos,
+  isIosUnsupportedPush,
+  isIosNeedsInstallForPush,
+  triggerInstall,
+} from "@/utils/pwa.js";
 
 const { t } = useI18n()
 const accountStore = useAccountStore()
@@ -550,6 +645,10 @@ const accountName = ref(null)
 const langSelect = ref(settingStore.lang)
 const threadMode = ref(userStore.user.threadMode ?? 1)
 const threadModeLoading = ref(false)
+const undoSendSeconds = ref(Number(userStore.user.undoSendSeconds ?? 10))
+const autoAddContacts = ref(Number(userStore.user.autoAddContacts ?? 1))
+const keyboardShortcuts = ref(Number(userStore.user.keyboardShortcuts ?? 1))
+const prefsExtraLoading = ref(false)
 const blockedList = ref([])
 const newBlockPattern = ref('')
 const blockAddLoading = ref(false)
@@ -573,6 +672,7 @@ const sigNameInput = ref('')
 const sigNameSaving = ref(false)
 const sigTemplateDialogRef = ref(null)
 const filterRuleDialogRef = ref(null)
+const securityCardRef = ref(null)
 const filterRules = ref([])
 const MAX_FILTER_RULES = 30
 const exportScope = ref('folder:inbox')
@@ -588,6 +688,9 @@ const pushToggleLoading = ref(false)
 const pushHideContent = ref(userStore.user.pushHideContent ?? 0)
 const pushHideLoading = ref(false)
 const pushTestLoading = ref(false)
+async function handleInstallApp() {
+  await triggerInstall()
+}
 const autoReplyLoading = ref(false)
 const autoReplyForm = reactive({
   enabled: 0,
@@ -1344,6 +1447,51 @@ async function changeThreadMode(val) {
   }
 }
 
+async function changeUndoSendSeconds(val) {
+  prefsExtraLoading.value = true
+  try {
+    const res = await updatePreferences({ undoSendSeconds: val })
+    const nextVal = Number(res?.undoSendSeconds ?? val)
+    userStore.user.undoSendSeconds = nextVal
+    undoSendSeconds.value = nextVal
+    ElMessage({ message: t('saveSuccessMsg'), type: 'success', plain: true })
+  } catch (e) {
+    undoSendSeconds.value = Number(userStore.user.undoSendSeconds ?? 10)
+  } finally {
+    prefsExtraLoading.value = false
+  }
+}
+
+async function changeAutoAddContacts(val) {
+  prefsExtraLoading.value = true
+  try {
+    const res = await updatePreferences({ autoAddContacts: val })
+    const nextVal = Number(res?.autoAddContacts ?? val)
+    userStore.user.autoAddContacts = nextVal
+    autoAddContacts.value = nextVal
+    ElMessage({ message: t('saveSuccessMsg'), type: 'success', plain: true })
+  } catch (e) {
+    autoAddContacts.value = Number(userStore.user.autoAddContacts ?? 1)
+  } finally {
+    prefsExtraLoading.value = false
+  }
+}
+
+async function changeKeyboardShortcuts(val) {
+  prefsExtraLoading.value = true
+  try {
+    const res = await updatePreferences({ keyboardShortcuts: val })
+    const nextVal = Number(res?.keyboardShortcuts ?? val)
+    userStore.user.keyboardShortcuts = nextVal
+    keyboardShortcuts.value = nextVal
+    ElMessage({ message: t('saveSuccessMsg'), type: 'success', plain: true })
+  } catch (e) {
+    keyboardShortcuts.value = Number(userStore.user.keyboardShortcuts ?? 1)
+  } finally {
+    prefsExtraLoading.value = false
+  }
+}
+
 async function handleAddBlock() {
   const pattern = String(newBlockPattern.value || '').trim()
   if (!pattern) return
@@ -1506,8 +1654,12 @@ function submitPwd() {
 
 .setting-page {
   padding: 24px;
+  @media (max-width: 1023px) {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
   @media (max-width: 767px) {
     padding: 16px;
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -1519,14 +1671,14 @@ function submitPwd() {
   gap: 16px;
 }
 
-.settings-card {
+.setting-page :deep(.settings-card) {
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-light);
   border-radius: 6px;
   overflow: hidden;
 }
 
-.card-title {
+.setting-page :deep(.card-title) {
   font-size: 15px;
   font-weight: 600;
   padding: 12px 20px;
@@ -1534,14 +1686,14 @@ function submitPwd() {
   color: var(--el-text-color-primary);
 }
 
-.card-content {
+.setting-page :deep(.card-content) {
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.setting-row {
+.setting-page :deep(.setting-row) {
   display: flex;
   align-items: center;
   gap: 16px;
@@ -1555,7 +1707,7 @@ function submitPwd() {
     }
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 767px) {
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
@@ -1566,33 +1718,33 @@ function submitPwd() {
   }
 }
 
-.row-label {
+.setting-page :deep(.row-label) {
   width: 180px;
   flex-shrink: 0;
   white-space: nowrap;
   font-weight: 500;
   color: var(--el-text-color-secondary);
 
-  @media (max-width: 640px) {
+  @media (max-width: 767px) {
     width: auto;
   }
 }
 
-.row-value {
+.setting-page :deep(.row-value) {
   flex: 1;
   min-width: 0;
   width: 100%;
   color: var(--el-text-color-primary);
 }
 
-.value-inline {
+.setting-page :deep(.value-inline) {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
 
-.value-text {
+.setting-page :deep(.value-text) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1615,14 +1767,14 @@ function submitPwd() {
   max-width: 100%;
 }
 
-.pref-toggle-row {
+.setting-page :deep(.pref-toggle-row) {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.pref-desc {
+.setting-page :deep(.pref-desc) {
   font-size: 13px;
   color: var(--el-text-color-secondary);
 }
@@ -2068,6 +2220,42 @@ function submitPwd() {
 
 .push-blocked-text {
   color: var(--el-color-warning);
+}
+
+.pwa-install-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pwa-ios-guide-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--el-border-color);
+  background: var(--el-fill-color-lighter);
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+}
+
+.pwa-ios-guide-title {
+  font-weight: 500;
+}
+
+.pwa-ios-guide-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--el-text-color-secondary);
+}
+
+.pwa-ios-share-icon {
+  color: var(--el-text-color-primary);
+  vertical-align: middle;
 }
 
 :deep(.pwd-dialog) {

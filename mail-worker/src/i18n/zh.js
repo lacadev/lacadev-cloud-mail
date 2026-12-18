@@ -109,6 +109,25 @@ const zh = {
 	pushNoSubscription: '当前设备尚未开启推送通知',
 	pushTestTitle: '测试通知',
 	pushTestBody: '推送通知已在当前设备上正常工作。',
+	twoFaAlreadyEnabled: '两步验证已开启',
+	twoFaNotEnabled: '两步验证未开启',
+	twoFaSetupExpired: '两步验证设置已过期，请重试',
+	twoFaTicketExpired: '验证会话已过期，请重新登录',
+	invalidTwoFaCode: '验证码无效',
+	currentPwdRequired: '请输入当前密码',
+	sessionNotFound: '未找到该登录会话',
+	newLoginAlertTitle: '检测到新设备登录',
+	newLoginAlertBody: '有来自 {{device}}（{{country}}）的新登录',
+	draftNotFound: '草稿不存在',
+	contactExists: '该邮箱已存在于联系人中',
+	contactLimit: '每个用户最多保存 5,000 个联系人',
+	contactNotFound: '联系人不存在',
+	emptyTemplateName: '模板名称不能为空',
+	templateNameTooLong: '模板名称不能超过 60 个字符',
+	templateContentTooLarge: '模板内容不能超过 100 KB',
+	templateLimit: '每个用户最多创建 50 个快捷回复模板',
+	templateNotFound: '快捷回复模板不存在',
+	invalidSnoozeTime: '延后时间必须晚于当前时间',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",
@@ -142,7 +161,9 @@ const zh = {
 		"系统设置": "系统设置",
 		"设置查看": "设置查看",
 		"设置修改": "设置修改",
-		'发件重置': '发件重置'
+		'发件重置': '发件重置',
+		"审计日志": "审计日志",
+		"日志查看": "日志查看"
 	}
 }
 

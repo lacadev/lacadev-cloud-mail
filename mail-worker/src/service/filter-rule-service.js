@@ -21,6 +21,7 @@ const ALLOWED_ACTION_KEYS = new Set([
 	'labelIds',
 	'markRead',
 	'star',
+	'archive',
 	'moveToSpam',
 	'moveToTrash',
 	'forwardTo',
@@ -253,6 +254,7 @@ async function validateAction(c, rawAction, userId) {
 		labelIds: [],
 		markRead: false,
 		star: false,
+		archive: false,
 		moveToSpam: false,
 		moveToTrash: false,
 		forwardTo: '',
@@ -277,7 +279,7 @@ async function validateAction(c, rawAction, userId) {
 		clean.labelIds = uniqueIds;
 	}
 
-	for (const flag of ['markRead', 'star', 'moveToSpam', 'moveToTrash', 'stopProcessing']) {
+	for (const flag of ['markRead', 'star', 'archive', 'moveToSpam', 'moveToTrash', 'stopProcessing']) {
 		if (parsed[flag] !== undefined) {
 			if (typeof parsed[flag] !== 'boolean') {
 				throw new BizError(t('invalidFilterRule'));
@@ -301,6 +303,7 @@ async function validateAction(c, rawAction, userId) {
 		clean.labelIds.length > 0 ||
 		clean.markRead ||
 		clean.star ||
+		clean.archive ||
 		clean.moveToSpam ||
 		clean.moveToTrash ||
 		Boolean(clean.forwardTo);
@@ -597,10 +600,14 @@ const filterRuleService = {
 					}
 				}
 
-				// 2. Email column updates (markRead / moveToSpam / moveToTrash)
+				// 2. Email column updates (markRead / archive / moveToSpam / moveToTrash)
 				const emailUpdate = {};
 				if (action.markRead) {
 					emailUpdate.unread = emailConst.unread.READ;
+				}
+				if (action.archive && !action.moveToSpam && currentFolder !== emailConst.folder.SPAM) {
+					emailUpdate.folder = emailConst.folder.ARCHIVE;
+					currentFolder = emailConst.folder.ARCHIVE;
 				}
 				if (action.moveToSpam) {
 					emailUpdate.folder = emailConst.folder.SPAM;

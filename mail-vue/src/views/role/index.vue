@@ -17,6 +17,7 @@
            :style="first ? 'background: transparent' : ''">
         <loading/>
       </div>
+      <div class="roles-table-wrap">
       <el-table
           :data="roles"
           style="width: 100%; height: 100%;"
@@ -63,6 +64,36 @@
           </template>
         </el-table-column>
       </el-table>
+      </div>
+      <!-- Mobile Card List (<= 767px) -->
+      <div class="roles-cards-wrap">
+        <EmptyState v-if="!first && roles.length === 0" icon="fluent:lock-closed-16-regular" :title="$t('noRolesFound')" />
+        <div v-for="row in roles" :key="row.roleId" class="role-mobile-card">
+          <div class="rmc-head">
+            <div class="rmc-title">
+              <span>{{ row.name }}</span>
+              <el-tag v-if="row.isDefault" size="small" class="def-tag">{{ $t('default') }}</el-tag>
+            </div>
+            <el-dropdown trigger="click">
+              <button type="button" class="icon-btn" :aria-label="$t('moreActions')" :title="$t('moreActions')">
+                <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item @click="openRoleSet(row)">{{ $t('change') }}</el-dropdown-item>
+                  <el-dropdown-item @click="setDef(row)">{{ $t('default') }}</el-dropdown-item>
+                  <el-dropdown-item @click="delRole(row)">{{ $t('delete') }}</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+          <div v-if="row.description" class="rmc-desc">{{ row.description }}</div>
+          <div class="rmc-meta">
+            <span>{{ $t('order') }}: {{ row.sort }}</span>
+            <span>{{ $t('storageLimitMb') }}: {{ Number(row.storageLimit) > 0 ? `${row.storageLimit} MB` : $t('unlimited') }}</span>
+          </div>
+        </div>
+      </div>
     </el-scrollbar>
     <el-dialog top="5vh" class="dialog" v-model="roleFormShow" @closed="resetForm">
       <template #header>
@@ -595,5 +626,67 @@ window.onresize = () => {
 .storage-limit-hint {
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+.roles-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.roles-cards-wrap {
+  display: none;
+  padding: 12px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.role-mobile-card {
+  padding: 12px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  background: var(--el-bg-color);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rmc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rmc-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.rmc-desc {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  word-break: break-word;
+}
+
+.rmc-meta {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 767px) {
+  .roles-table-wrap {
+    display: none;
+  }
+
+  .roles-cards-wrap {
+    display: flex;
+  }
 }
 </style>

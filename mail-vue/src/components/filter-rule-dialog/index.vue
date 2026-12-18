@@ -105,6 +105,7 @@
         <div class="fr-checkbox-grid">
           <el-checkbox v-model="form.action.markRead">{{ $t('filterMarkRead') }}</el-checkbox>
           <el-checkbox v-model="form.action.star">{{ $t('filterStar') }}</el-checkbox>
+          <el-checkbox v-model="form.action.archive">{{ $t('filterSkipInboxArchive') }}</el-checkbox>
           <el-checkbox v-model="form.action.moveToSpam">{{ $t('filterMoveToSpam') }}</el-checkbox>
           <el-checkbox v-model="form.action.moveToTrash">{{ $t('filterMoveToTrash') }}</el-checkbox>
         </div>
@@ -171,6 +172,7 @@ const form = reactive({
     labelIds: [],
     markRead: false,
     star: false,
+    archive: false,
     moveToSpam: false,
     moveToTrash: false,
     forwardTo: '',
@@ -190,6 +192,7 @@ function resetForm(prefill = {}) {
   form.action.labelIds = Array.isArray(prefill.action?.labelIds) ? [...prefill.action.labelIds] : []
   form.action.markRead = Boolean(prefill.action?.markRead)
   form.action.star = Boolean(prefill.action?.star)
+  form.action.archive = Boolean(prefill.action?.archive)
   form.action.moveToSpam = Boolean(prefill.action?.moveToSpam)
   form.action.moveToTrash = Boolean(prefill.action?.moveToTrash)
   form.action.forwardTo = prefill.action?.forwardTo || ''
@@ -213,6 +216,7 @@ function buildActionPayload() {
     labelIds: (form.action.labelIds || []).map(Number).filter(n => n > 0),
     markRead: Boolean(form.action.markRead),
     star: Boolean(form.action.star),
+    archive: Boolean(form.action.archive),
     moveToSpam: Boolean(form.action.moveToSpam),
     moveToTrash: Boolean(form.action.moveToTrash),
     forwardTo: String(form.action.forwardTo || '').trim(),
@@ -283,6 +287,7 @@ function handleSubmit() {
     action.labelIds.length > 0 ||
     action.markRead ||
     action.star ||
+    action.archive ||
     action.moveToSpam ||
     action.moveToTrash ||
     action.forwardTo

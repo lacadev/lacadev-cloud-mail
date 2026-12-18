@@ -408,3 +408,59 @@ Người review: Claude Code
 
 ### Còn lại
 - Chưa thử nhận thông báo thật trên Chrome/Firefox/Safari (headless chặn quyền thông báo). Cần thử một lần sau khi deploy có VAPID.
+
+## PHASE 11 CHANGES REQUESTED
+Thời gian: 2026-12-18
+Người review: Claude Code
+
+### Đã kiểm và đạt
+- `npx vitest run`: 84/84 pass. `vite build --mode release` thành công. `POST /api/init` (`v3_10DB`) chạy 2 lần liên tiếp đều `success`.
+- **2FA:** bật bằng mã tính từ secret → OK, 10 mã khôi phục; secret trong DB đã mã hoá (không chứa bản rõ). Đăng nhập lại trả `require2fa` + ticket, không cấp token. Dùng lại mã của cùng chu kỳ → bị từ chối. Mã khôi phục dùng lần 2 → bị từ chối. Màn đăng nhập hiện bước "Xác minh 2 lớp" với ô `inputmode=numeric`, `autocomplete=one-time-code`, có "Dùng mã khôi phục" (390/1280px). Toán TOTP, base32, AES-GCM/HKDF, so sánh mã khôi phục, phân quyền `/user/disable2fa` và `/audit/list` đọc code đều đúng.
+- **Phiên:** danh sách không lộ token; huỷ một phiên và "Đăng xuất mọi thiết bị khác" làm token đó trả 401 ngay, phiên hiện tại vẫn chạy.
+- **Hoàn tác gửi:** huỷ trong 5 giây → người nhận không nhận gì, trả `cancelled:1`; không huỷ → nhận đúng 1 thư; thư hoàn tác không hiện ở "Đã hẹn giờ". Thư hoàn tác 30 giây bị dừng giữa chừng (restart worker) được cron 5 phút gửi bù đúng 1 lần.
+- **Nháp:** user khác đọc nháp → 404. **Tạm ẩn:** cron trả thư về Hộp thư, hiện nhóm "Nhắc lại", mở thư thì rời nhóm.
+- **Giao diện:** quét 384 lượt (12 trang × 8 bề rộng 360–1920 × sáng/tối × en/vi): 0 cuộn ngang, 0 chữ bị cắt, 0 lỗi console. Trang Nhật ký, Người dùng, Danh bạ dạng thẻ trên mobile hiển thị tốt.
+- **PWA:** Chrome không báo lỗi cài đặt nào ngoài `in-incognito` (do môi trường test); manifest đủ `standalone`, `start_url`, `id`, icon 192/512/maskable (đều 200, `image/png`), 2 shortcut; đủ meta iOS và `apple-touch-icon`. Thẻ Thông báo: iPhone iOS 17 chưa cài → hiện hướng dẫn "Chia sẻ → Thêm vào Màn hình chính"; iOS 15 → báo không hỗ trợ; Android → nút bật bình thường.
+
+### Phải sửa
+- **R1. Trang offline không bao giờ hiện.** `public/push-sw.js` cache `/offline.html`, nhưng Cloudflare Assets trả `307 → /offline` cho URL này (`html_handling` mặc định). Service worker trả về phản hồi bị chuyển hướng cho một yêu cầu điều hướng → trình duyệt báo `ERR_FAILED`. Tái hiện: mở app (SW đã điều khiển trang), tắt server, mở `/inbox` → trang lỗi của Chrome thay vì trang offline. Sửa: cache và trả về `/offline` (URL cuối), hoặc khi trả từ cache thì tạo `new Response(body, {headers})` mới để bỏ cờ redirected.
+- **R2. Thẻ "Bảo mật" và "Mẫu trả lời nhanh" mất style.** `components/security-card` và `components/reply-templates-card` dùng các class `card-title`, `setting-row`, `row-label`... nhưng các class này được khai báo `scoped` trong `views/setting/index.vue`, nên không áp vào phần tử con của component. Kết quả (ảnh 1440px và 390px tối): tiêu đề "Bảo mật", "Mật khẩu", nút "Đổi", "Xác thực 2 lớp" dính sát mép, không có padding/đường kẻ như thẻ "Hồ sơ". Sửa: chuyển style dùng chung của thẻ cài đặt ra file/khối không scoped (hoặc `:deep()`), rồi kiểm lại ở 390/1440 sáng/tối.
+- **R3. Nhóm "Nhắc lại" làm hỏng cuộn vô hạn và lặp thư** (`email-service.js` ~538–543, ~622–625). Thư "Nhắc lại" bị lọc khỏi trang 1 **sau** `LIMIT`, nên trang 1 trả ít hơn `size`; `email-scroll/index.vue:1714` coi `list.length < size` là hết danh sách. Tái hiện (27 thư, size 10): thư mới nhất được trả về từ tạm ẩn → trang 1 chỉ có 9 dòng → không tải được trang 2, user chỉ thấy 9/27 thư. Ngược lại, thư "Nhắc lại" cũ hơn trang 1 vẫn xuất hiện lần nữa ở trang sau (đã thấy id 10 vừa ở nhóm vừa ở trang 3). Sửa: loại thư nhắc lại ngay trong SQL của mọi trang (`AND NOT (snooze_returned_at >= cutoff ...)`), hoặc trả `nextCursor`/`hasMore` theo số dòng thô.
+- **R4. Bỏ qua được hạn mức dung lượng qua nháp** (`draft-service.js:182`). Khi giữ lại đính kèm cũ, size lấy từ client. Tái hiện: lưu nháp kèm file 1 MB → `storage_used` 243 → 1.048.827; lưu lại cùng `key` với `size:0` → `storage_used` về 251 trong khi file 1 MB vẫn nằm trên R2. Cron tính lại dung lượng cũng đọc size từ `attachments_json` nên không bao giờ tính lại. Sửa: lấy size từ metadata đã lưu của key đó.
+- **R5. Huỷ hoàn tác gửi không nguyên tử** (`email-service.js` `cancelScheduled` ~2484–2515). Đang SELECT các dòng SCHEDULED → xoá file R2, sao, trừ dung lượng → rồi mới `DELETE ... WHERE status=SCHEDULED`. Nếu bước gửi (waitUntil/cron) claim dòng ở giữa, `DELETE` xoá 0 dòng nhưng vẫn trả `cancelled:1`: frontend mở lại khung soạn như đã huỷ, trong khi thư vẫn được gửi và mất đính kèm (đã xoá R2). Sửa: claim trước bằng `UPDATE ... SET status=<huỷ> WHERE status=SCHEDULED RETURNING`, chỉ dọn và đếm các dòng claim được.
+- **R6. Thư hoàn tác 20–30 giây có thể kẹt vĩnh viễn** (`email-service.js` ~1088–1101). `waitUntil` chỉ giữ worker khoảng 30 giây sau khi trả response; với 30 giây (hoặc 20 giây + gửi chậm) worker có thể bị dừng **sau** khi claim (status SAVING) nhưng trước khi gửi xong. Cron không xử lý lại dòng SAVING → thư không gửi, không hiện ở đâu. Sửa: chỉ dùng waitUntil khi N ≤ 15 giây (dài hơn để cron lo), và/hoặc cron gửi lại các dòng hoàn tác ở SAVING quá hạn vài phút.
+- **R7. Giới hạn đoán mã 2FA bị vượt bằng request song song** (`login-service.js` ~285–303, `rate-limit.js`). Kiểm `isLimited` trước, chỉ đếm lỗi sau khi kiểm mã. Tái hiện: 40 request sai cùng lúc trên 1 ticket → 9 lần được thử (giới hạn là 5) ngay trên máy local; trên Cloudflare nhiều isolate sẽ lọt nhiều hơn. Cùng nguyên nhân: kiểm/ghi `totp_last_step` và mã khôi phục không có điều kiện nên 2 request đồng thời có thể dùng cùng một mã. Sửa: đếm lần thử nguyên tử **trước** khi kiểm (dùng upsert của `rate_limit`), `UPDATE user SET totp_last_step=? WHERE user_id=? AND totp_last_step<?` và kiểm `changes`; mã khôi phục dùng compare-and-swap trên giá trị JSON cũ; xoá ticket nguyên tử trước khi cấp token.
+
+### Nên sửa (không chặn duyệt, làm cùng lượt nếu tiện)
+- **N1.** Ghi `lastActive` ghi đè **cả** danh sách phiên lên KV (`security.js` ~165–184). Nếu ghi trùng lúc với thao tác huỷ phiên/đổi mật khẩu (KV có độ trễ đồng bộ), phiên vừa huỷ có thể sống lại. Nên đọc lại ngay trước khi ghi và chỉ sửa đúng phần tử, hoặc lưu `lastActive` ở key riêng.
+- **N2.** `/public/genToken` cấp token API công khai bằng email + mật khẩu admin mà không hỏi 2FA, cũng không giới hạn tần suất. Nên yêu cầu mã TOTP khi admin đã bật 2FA, hoặc ghi rõ đây là ngoại lệ trong tài liệu.
+- **N3.** Quy tắc lọc "Lưu trữ" kéo được thư Spam ra Lưu trữ (`filter-rule-service.js:608` thiếu `currentFolder !== SPAM`).
+- **N4.** Nhập CSV danh bạ chạy 1–2 truy vấn mỗi dòng; vài trăm dòng có thể chạm giới hạn truy vấn/request của D1 và dừng giữa chừng; body CSV không giới hạn kích thước. Nên giới hạn số dòng/kích thước và ghi theo lô (`db.batch` + `ON CONFLICT DO UPDATE`).
+- **N5.** Tạm ẩn cả hội thoại cũng gom thư Spam/Lưu trữ của hội thoại đó và trả tất cả về Hộp thư; thư mình gửi bị tạm ẩn thì khi trả về tự gửi thông báo đẩy cho chính mình. Nên chỉ áp cho thư nhận ở Hộp thư.
+- **N6.** `/my/audit` trả cả IP/UA của admin khi admin đặt lại mật khẩu hoặc tắt 2FA cho user. Nên ẩn IP/UA của người thực hiện khác với chính user.
+- **N7.** Lưu nháp ghi file lên R2 trước khi kiểm hạn mức; vượt hạn mức thì file mồ côi ở `draft-att/`. Xoá vĩnh viễn user không dọn `draft`, `contact`, `reply_template` và file `draft-att/<uid>/`.
+- **N8.** Đổi `jwt_secret` làm mọi secret 2FA không giải mã được (chỉ còn đăng nhập bằng mã khôi phục). Ghi rõ trong `docs/deploy.md` mục `jwt_secret`.
+- **N9.** Màn 390px: nút soạn thư tròn đè lên nút "Đăng xuất" của phiên đăng nhập trong thẻ Bảo mật. Nên chừa khoảng dưới cùng cho nội dung trang Cài đặt hoặc ẩn nút soạn thư ở trang Cài đặt trên mobile.
+
+### Chưa kiểm được
+- Cài app và nhận thông báo thật trên điện thoại (Android, iPhone): cần chủ dự án thử sau khi deploy có VAPID.
+- Đăng nhập OAuth (LinuxDo) có 2FA: chỉ đọc code, không chạy thật.
+
+## PHASE 11 APPROVED (round 2)
+Thời gian: 2026-12-18
+Người review: Claude Code
+
+### Đã kiểm
+- `npx vitest run`: 86/86 pass. `vite build --mode release` thành công.
+- **R1 đạt.** App đã được service worker điều khiển, tắt hẳn server rồi mở `/inbox` → hiện trang "You are offline" có nút "Try again" (390px), không còn `ERR_FAILED`.
+- **R2 + N9 đạt.** Thẻ "Bảo mật" và "Mẫu trả lời nhanh" có tiêu đề, padding, đường kẻ giống thẻ "Hồ sơ" ở 390/1440px, sáng/tối; không còn nút soạn thư trên trang Cài đặt; không cuộn ngang, 0 lỗi.
+- **R3 đạt.** 27 thư, 1 thư "Nhắc lại", size 10: trang 1 và 2 đủ 10 dòng, trang 3 có 6 dòng → 26 dòng + 1 thư trong nhóm, không thiếu, không lặp (size 30 cũng đúng).
+- **R4 đạt.** Lưu nháp có file 1 MB rồi lưu lại cùng `key` với `size:0` → dung lượng giữ nguyên 1.048.835 byte.
+- **R5, R6 đạt (đọc code).** Huỷ hoàn tác claim nguyên tử (`status=-1 ... RETURNING`), chỉ dọn và đếm các dòng claim được. waitUntil chỉ dùng khi ≤ 15 giây; cron khôi phục dòng hoàn tác kẹt ở SAVING quá 3 phút.
+- **R7 đạt.** 40 request sai song song trên 1 ticket → đúng 5 lần được thử, 35 lần bị chặn. Cùng một mã TOTP gửi đồng thời bằng 2 ticket → 1 thành công, 1 bị từ chối; dùng lại ticket đã thắng → bị từ chối. Cùng một mã khôi phục gửi đồng thời → 1 thành công, 1 bị từ chối.
+- **N1 đạt.** Danh sách phiên có `lastActive`; "Đăng xuất mọi thiết bị khác" → token khác trả 401, token hiện tại vẫn 200.
+- N2–N8 đọc code thấy đã làm theo đúng mô tả; `/public/genToken` vẫn chạy với admin chưa bật 2FA.
+
+### Ghi chú, không chặn duyệt
+- Bước khôi phục dòng hoàn tác kẹt ở SAVING đưa thư về SCHEDULED để gửi lại. Nếu worker bị dừng **sau** khi Cloudflare Send Email đã gửi xong nhưng trước khi cập nhật trạng thái, thư có thể bị gửi 2 lần (rất hiếm, chỉ với đường gửi không có `resend_email_id`).
+- Chưa thử trên điện thoại thật: cài app, thông báo đẩy, huy hiệu số thư chưa đọc. Đăng nhập OAuth có 2FA chỉ đọc code.

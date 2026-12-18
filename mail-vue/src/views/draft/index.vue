@@ -14,7 +14,7 @@
                :type="'draft'"
   >
     <template #name="props">
-      <span class="send-email">{{ props.email.receiveEmail?.join(',') || '(' + $t('noRecipient') + ')' }}</span>
+      <span class="send-email">{{ props.email.receiveEmail?.join(', ') || '(' + $t('noRecipient') + ')' }}</span>
     </template>
     <template #subject="props">
       {{ props.email.subject || '(' + $t('noSubject') + ')' }}
@@ -26,68 +26,111 @@
 import emailScroll from "@/components/email-scroll/index.vue"
 import {emailDelete} from "@/request/email.js";
 import {starAdd, starCancel} from "@/request/star.js";
-import {defineOptions, ref, watch, toRaw} from "vue";
+import {draftList, draftDetail, draftDelete, draftMigrate} from "@/request/draft.js";
+import {defineOptions, ref, watch, onMounted} from "vue";
 import {useUiStore} from "@/store/ui.js";
 import {userDraftStore} from "@/store/draft.js";
-import db from "@/db/db.js"
+import {useUserStore} from "@/store/user.js";
+import db from "@/db/db.js";
 
 defineOptions({
   name: 'draft'
 })
 
 const draftStore = userDraftStore();
+const userStore = useUserStore();
 const uiStore = useUiStore();
 const scroll = ref({})
 
-watch(() => draftStore.setDraft, async () => {
+async function migrateLegacyIndexedDbDrafts() {
+  const emailKey = userStore.user?.email || '';
+  if (!emailKey) return;
+  const flagKey = `drafts-migrated-v1:${emailKey}`;
+  if (localStorage.getItem(flagKey) === '1') return;
 
-  const draft = toRaw(draftStore.setDraft)
-  const draftId = draft.draftId
-  const attachments = toRaw(draftStore.setDraft.attachments)
-
-  delete draft.draftId
-  delete draft.attachments
-
-  if (!draft.content && !draft.subject && !(draft.receiveEmail.length > 0)) {
-    await db.value.draft.delete(draftId);
-    await db.value.att.delete(draftId);
-    draftStore.refreshList++
-    return;
+  try {
+    if (!db.value?.draft) {
+      localStorage.setItem(flagKey, '1');
+      return;
+    }
+    const localDrafts = await db.value.draft.toArray();
+    if (!localDrafts || localDrafts.length === 0) {
+      localStorage.setItem(flagKey, '1');
+      return;
+    }
+    const payload = [];
+    for (const item of localDrafts) {
+      let atts = [];
+      try {
+        const attRow = await db.value.att.get(item.draftId);
+        atts = Array.isArray(attRow?.attachments) ? attRow.attachments : [];
+      } catch (_) {}
+      payload.push({
+        accountId: item.accountId || 0,
+        receiveEmail: Array.isArray(item.receiveEmail) ? item.receiveEmail : [],
+        cc: Array.isArray(item.cc) ? item.cc : [],
+        bcc: Array.isArray(item.bcc) ? item.bcc : [],
+        subject: item.subject || '',
+        content: item.content || '',
+        attachments: atts.map(a => ({
+          filename: a.filename,
+          type: a.contentType || a.type || 'application/octet-stream',
+          size: a.size || 0,
+          content: a.content || ''
+        }))
+      });
+    }
+    const res = await draftMigrate(payload);
+    if (res && typeof res.migrated === 'number') {
+      // Only delete local records AFTER server confirmed migration
+      await db.value.draft.clear();
+      await db.value.att.clear();
+      localStorage.setItem(flagKey, '1');
+    }
+  } catch (e) {
+    console.warn('[draft] IndexedDB migration deferred:', e?.message || e);
   }
-
-  await db.value.draft.update(draftId, draft);
-  await db.value.att.update(draftId, {attachments: attachments});
-  draftStore.refreshList++
-}, {
-  deep: true
-})
+}
 
 watch(() => draftStore.refreshList, async () => {
   const {list} = await getEmailList();
-    scroll.value.emailList.length = 0
+  if (scroll.value?.emailList) {
+    scroll.value.emailList.length = 0;
     scroll.value.handleList(list);
-    scroll.value.emailList.push(...list)
-})
+    scroll.value.emailList.push(...list);
+  }
+});
 
-function getEmailList() {
-  return new Promise((resolve, reject) => {
-    db.value.draft.orderBy('createTime').reverse().toArray().then(list => {
-      resolve({list})
-    })
-  })
+async function getEmailList() {
+  await migrateLegacyIndexedDbDrafts();
+  const data = await draftList();
+  const list = Array.isArray(data?.list) ? data.list : [];
+  return { list };
 }
 
 async function deleteDraft(draftIds) {
-  await db.value.draft.bulkDelete(draftIds);
-  draftStore.refreshList++
+  await draftDelete(draftIds);
+  draftStore.refreshList++;
 }
 
-async function jumpContent(email) {
-  const att = await db.value.att.get(email.draftId)
-  email.attachments = att.attachments
-  uiStore.writerRef.openDraft(email);
+async function jumpContent(item) {
+  const full = await draftDetail(item.draftId);
+  uiStore.writerRef.openDraft({
+    ...full,
+    attachments: (full.attachments || []).map(a => ({
+      key: a.key,
+      filename: a.filename,
+      contentType: a.type,
+      type: a.type,
+      size: a.size,
+      content: a.content
+    }))
+  });
 }
 
+onMounted(() => {
+  migrateLegacyIndexedDbDrafts();
+});
 </script>
 <style>
 .send-email {

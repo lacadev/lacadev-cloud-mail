@@ -25,6 +25,13 @@ const user = sqliteTable('user', {
 	autoReplyStart: text('auto_reply_start').default(''),
 	autoReplyEnd: text('auto_reply_end').default(''),
 	storageUsed: integer('storage_used').default(0).notNull(),
-	pushHideContent: integer('push_hide_content').default(0).notNull()
+	pushHideContent: integer('push_hide_content').default(0).notNull(),
+	totpSecret: text('totp_secret').default('').notNull(),
+	totpEnabled: integer('totp_enabled').default(0).notNull(),
+	totpLastStep: integer('totp_last_step').default(0).notNull(),
+	recoveryCodes: text('recovery_codes').default('[]').notNull(),
+	undoSendSeconds: integer('undo_send_seconds').default(10).notNull(),
+	autoAddContacts: integer('auto_add_contacts').default(1).notNull(),
+	keyboardShortcuts: integer('keyboard_shortcuts').default(1).notNull()
 });
 export default user

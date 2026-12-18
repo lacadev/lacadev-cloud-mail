@@ -33,6 +33,9 @@ import labelService from './label-service';
 import filterRuleService from './filter-rule-service';
 import storageService, { calcEmailBytes } from './storage-service';
 import pushService from './push-service';
+import auditService from './audit-service';
+import contactService from './contact-service';
+import draftService from './draft-service';
 import { v4 as uuidv4 } from 'uuid';
 
 function toUtcSqlTimestamp(ms = Date.now()) {
@@ -136,6 +139,9 @@ function mapRawEmailRow(row) {
 		folder: row.folder || emailConst.folder.INBOX,
 		threadId: row.thread_id ?? row.email_id,
 		sendAt: row.send_at ?? null,
+		isUndoSend: Number(row.is_undo_send || 0),
+		snoozeUntil: row.snooze_until != null ? Number(row.snooze_until) : null,
+		snoozeReturnedAt: row.snooze_returned_at != null ? Number(row.snooze_returned_at) : null,
 		starId: row.star_id ?? null,
 		isStar: row.star_id != null ? 1 : 0,
 		threadCount: row.thread_count != null ? Number(row.thread_count) : 1
@@ -386,6 +392,55 @@ const emailService = {
 		const latestEmailQuery = orm(c).select().from(email).where(and(...latestEmailConditions))
 			.orderBy(desc(email.emailId)).limit(1).get();
 
+		const nowMs = Date.now();
+		const isFirstPage = !Number(params.emailId);
+		const reminderCutoffMs = nowMs - 7 * 24 * 60 * 60 * 1000;
+
+		const fetchReminders = async () => {
+			if (!isReceive || !isFirstPage) return [];
+			const accSql = allReceive ? '' : 'AND e.account_id = ?';
+			const accBinds = allReceive ? [] : [accountId];
+			const rRes = await c.env.db.prepare(`
+				SELECT e.*, s.star_id
+				FROM email e
+				LEFT JOIN account a ON a.account_id = e.account_id
+				LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?
+				WHERE e.user_id = ?
+					AND e.type = ?
+					AND e.is_del = 0
+					AND e.folder = 'inbox'
+					AND a.is_del = 0
+					AND (e.snooze_until IS NULL OR e.snooze_until <= ?)
+					AND e.snooze_returned_at IS NOT NULL
+					AND e.snooze_returned_at >= ?
+					${accSql}
+				ORDER BY e.snooze_returned_at DESC, e.email_id DESC
+				LIMIT 50
+			`).bind(userId, userId, emailConst.type.RECEIVE, nowMs, reminderCutoffMs, ...accBinds).all();
+			const remRows = (rRes.results || []).map(mapRawEmailRow);
+			if (remRows.length > 0) {
+				await this.emailAddAtt(c, remRows);
+			}
+			return remRows;
+		};
+
+		const fetchUnreadCount = async () => {
+			if (!isReceive) return 0;
+			const row = await c.env.db.prepare(`
+				SELECT COUNT(*) AS cnt
+				FROM email e
+				LEFT JOIN account a ON a.account_id = e.account_id
+				WHERE e.user_id = ?
+					AND e.type = ?
+					AND e.is_del = 0
+					AND e.folder = 'inbox'
+					AND a.is_del = 0
+					AND e.unread = 0
+					AND (e.snooze_until IS NULL OR e.snooze_until <= ?)
+			`).bind(userId, emailConst.type.RECEIVE, nowMs).first();
+			return Number(row?.cnt || 0);
+		};
+
 		if (useThreadMode) {
 			const accountFilterSql = allReceive ? '' : 'AND e.account_id = ?';
 			const accountFilterBindings = allReceive ? [] : [accountId];
@@ -404,8 +459,10 @@ const emailService = {
 						AND e.is_del = 0
 						AND e.folder = 'inbox'
 						AND a.is_del = 0
+						AND (e.snooze_until IS NULL OR e.snooze_until <= ?)
 						${accountFilterSql}
 					GROUP BY COALESCE(e.thread_id, e.email_id)
+					HAVING MAX(CASE WHEN e.snooze_returned_at IS NOT NULL AND e.snooze_returned_at >= ? THEN 1 ELSE 0 END) = 0
 				)
 				SELECT
 					e.*,
@@ -426,6 +483,7 @@ const emailService = {
 							AND te.type = ?
 							AND te.is_del = 0
 							AND te.folder = 'inbox'
+							AND (te.snooze_until IS NULL OR te.snooze_until <= ?)
 							AND COALESCE(te.thread_id, te.email_id) = it.tid
 					) AS thread_unread
 				FROM inbox_threads it
@@ -446,20 +504,24 @@ const emailService = {
 						AND e.is_del = 0
 						AND e.folder = 'inbox'
 						AND a.is_del = 0
+						AND (e.snooze_until IS NULL OR e.snooze_until <= ?)
 						${accountFilterSql}
 					GROUP BY COALESCE(e.thread_id, e.email_id)
 				)
 			`;
 
-			const [listRes, totalRow, latestEmailRaw] = await Promise.all([
+			const [listRes, totalRow, latestEmailRaw, reminders, unreadCount] = await Promise.all([
 				c.env.db.prepare(listSql).bind(
 					userId,
 					emailConst.type.RECEIVE,
+					nowMs,
 					...accountFilterBindings,
+					reminderCutoffMs,
 					userId,
 					emailConst.status.SAVING,
 					userId,
 					emailConst.type.RECEIVE,
+					nowMs,
 					userId,
 					emailId,
 					size
@@ -467,9 +529,12 @@ const emailService = {
 				c.env.db.prepare(totalSql).bind(
 					userId,
 					emailConst.type.RECEIVE,
+					nowMs,
 					...accountFilterBindings
 				).first(),
-				latestEmailQuery
+				latestEmailQuery,
+				fetchReminders(),
+				fetchUnreadCount()
 			]);
 
 			const list = (listRes.results || []).map(mapRawEmailRow);
@@ -481,7 +546,7 @@ const emailService = {
 				userId: userId,
 			};
 
-			return { list, total: Number(totalRow?.total || 0), latestEmail };
+			return { list, reminders, unreadCount, total: Number(totalRow?.total || 0), latestEmail };
 		}
 
 		const baseConditions = [
@@ -491,10 +556,16 @@ const emailService = {
 			eq(email.isDel, isDel.NORMAL),
 			eq(account.isDel, isDel.NORMAL)
 		];
+		const listConditions = [...baseConditions];
 		if (isReceive) {
 			baseConditions.push(eq(email.folder, emailConst.folder.INBOX));
+			baseConditions.push(sql`(${email.snoozeUntil} IS NULL OR ${email.snoozeUntil} <= ${nowMs})`);
+			listConditions.push(eq(email.folder, emailConst.folder.INBOX));
+			listConditions.push(sql`(${email.snoozeUntil} IS NULL OR ${email.snoozeUntil} <= ${nowMs})`);
+			listConditions.push(sql`(${email.snoozeReturnedAt} IS NULL OR ${email.snoozeReturnedAt} < ${reminderCutoffMs})`);
 		} else {
 			baseConditions.push(ne(email.status, emailConst.status.SCHEDULED));
+			listConditions.push(ne(email.status, emailConst.status.SCHEDULED));
 		}
 
 		const query = orm(c)
@@ -515,7 +586,7 @@ const emailService = {
 			)
 			.where(
 				and(
-					...baseConditions,
+					...listConditions,
 					timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId)
 				)
 			);
@@ -536,7 +607,13 @@ const emailService = {
 			.where(and(...baseConditions))
 			.get();
 
-		let [list, totalRow, latestEmail] = await Promise.all([listQuery, totalQuery, latestEmailQuery]);
+		let [list, totalRow, latestEmail, reminders, unreadCount] = await Promise.all([
+			listQuery,
+			totalQuery,
+			latestEmailQuery,
+			fetchReminders(),
+			fetchUnreadCount()
+		]);
 
 		list = list.map(item => ({
 			...item,
@@ -554,7 +631,7 @@ const emailService = {
 			}
 		}
 
-		return { list, total: totalRow.total, latestEmail };
+		return { list, reminders, unreadCount, total: totalRow.total, latestEmail };
 	},
 
 	async resolveOwnedRows(c, userId, ids, { expandThread = false, folder = null, isDelFilter = isDel.NORMAL } = {}) {
@@ -621,7 +698,9 @@ const emailService = {
 		if (targetIds.length === 0) return;
 		await orm(c).update(email).set({
 			isDel: isDel.DELETE,
-			delTime: toUtcSqlTimestamp()
+			delTime: toUtcSqlTimestamp(),
+			snoozeReturnedAt: null,
+			snoozeUntil: null
 		}).where(
 			and(
 				eq(email.userId, userId),
@@ -695,16 +774,21 @@ const emailService = {
 			content, //邮件内容
 			subject, //邮件标题
 			attachments = [], //附件
-			sendAt = null //定时发送时间
+			sendAt = null, //定时发送时间
+			undoSend = false,
+			undoSeconds = null,
+			draftId = 0
 		} = params;
 
-		const sendAtMs = isAutoReply ? null : parseSendAtMs(sendAt);
+		let sendAtMs = isAutoReply ? null : parseSendAtMs(sendAt);
 		if (sendAt !== null && sendAt !== undefined && sendAt !== '') {
 			if (Number.isNaN(sendAtMs) || sendAtMs <= Date.now()) {
 				throw new BizError(t('invalidScheduleTime'));
 			}
 		}
-		const isScheduled = Boolean(sendAtMs);
+		let isScheduled = Boolean(sendAtMs);
+		let isUndoSendFlag = 0;
+		let effectiveUndoSeconds = 0;
 
 		//规范化 To / Cc / Bcc，同一地址只保留在优先级最高的一栏
 		receiveEmail = normalizeAddressList(receiveEmail);
@@ -729,6 +813,18 @@ const emailService = {
 
 		const userRow = await userService.selectById(c, userId);
 		const roleRow = await roleService.selectById(c, userRow.type);
+
+		if (!isAutoReply && !isScheduled && (undoSend || (undoSeconds !== null && Number(undoSeconds) > 0))) {
+			const configuredSec = undoSeconds !== null && undoSeconds !== undefined
+				? Number(undoSeconds)
+				: Number(userRow?.undoSendSeconds ?? 10);
+			if (Number.isFinite(configuredSec) && configuredSec > 0) {
+				effectiveUndoSeconds = Math.min(30, Math.max(1, Math.floor(configuredSec)));
+				sendAtMs = Date.now() + effectiveUndoSeconds * 1000;
+				isScheduled = true;
+				isUndoSendFlag = 1;
+			}
+		}
 
 		//判断接收方是不是全部为站内邮箱
 		const allInternal = allRecipients.every(email => {
@@ -925,6 +1021,7 @@ const emailService = {
 		emailData.folder = emailConst.folder.INBOX;
 		if (isScheduled) {
 			emailData.sendAt = toUtcSqlTimestamp(sendAtMs);
+			emailData.isUndoSend = isUndoSendFlag;
 		}
 
 		const recipient = [];
@@ -979,8 +1076,34 @@ const emailService = {
 		const senderSavedBytes = calcEmailBytes({ content: emailResult.content, text: emailResult.text }, allSenderAttsForQuota);
 		await storageService.adjustUserStorage(c, userId, senderSavedBytes);
 
+		if (draftId && Number(draftId) > 0) {
+			await draftService.deleteByIds(c, [Number(draftId)], userId).catch(() => {});
+		}
+
 		if (isScheduled) {
+			if (isUndoSendFlag === 1 && effectiveUndoSeconds > 0) {
+				emailResult.undoSeconds = effectiveUndoSeconds;
+				emailResult.isUndoSend = 1;
+				// Only schedule waitUntil for short undo windows (<= 15s) to stay safely under
+				// Cloudflare Workers' ~30s post-response waitUntil wall; longer windows (20-30s)
+				// are safely dispatched by the 5-minute cron.
+				if (effectiveUndoSeconds <= 15 && c?.executionCtx?.waitUntil) {
+					const envRef = c.env;
+					const scheduledId = emailResult.emailId;
+					const delayMs = effectiveUndoSeconds * 1000;
+					const dispatchTask = (async () => {
+						await new Promise(resolve => setTimeout(resolve, delayMs));
+						await emailService.claimAndDispatchScheduledEmail({ env: envRef }, scheduledId);
+					})().catch(err => console.warn('[undo-send] delayed dispatch failed:', err?.message || err));
+					c.executionCtx.waitUntil(dispatchTask);
+				}
+			}
 			return [ emailResult ];
+		}
+
+		// Auto-add recipients to contacts if enabled
+		if (!isAutoReply && Number(userRow?.autoAddContacts ?? 1) === 1) {
+			await contactService.recordRecipients(c, userId, allRecipients);
 		}
 
 		//如果全是站内接收方，直接写入数据库（同时复制 EMBED 行以保护内嵌Logo引用计数）
@@ -1759,7 +1882,7 @@ const emailService = {
 		});
 		const targetIds = targetRows.map(r => r.emailId);
 		if (targetIds.length === 0) return;
-		await orm(c).update(email).set({ unread: emailConst.unread.READ }).where(and(eq(email.userId, userId), inArray(email.emailId, targetIds))).run();
+		await orm(c).update(email).set({ unread: emailConst.unread.READ, snoozeReturnedAt: null }).where(and(eq(email.userId, userId), inArray(email.emailId, targetIds))).run();
 	},
 
 	async assertDeletePerm(c, userId) {
@@ -1779,7 +1902,7 @@ const emailService = {
 
 	async batch(c, params, userId) {
 		const action = params?.action;
-		const allowedActions = ['read', 'unread', 'star', 'unstar', 'delete'];
+		const allowedActions = ['read', 'unread', 'star', 'unstar', 'delete', 'archive', 'unarchive'];
 		if (!allowedActions.includes(action)) {
 			throw new BizError(t('invalidAction'));
 		}
@@ -1791,6 +1914,13 @@ const emailService = {
 		const ids = normalizeEmailIds(params?.emailIds);
 		if (ids.length === 0) {
 			return { affected: 0 };
+		}
+
+		if (action === 'archive') {
+			return this.archive(c, { ...params, emailIds: ids }, userId);
+		}
+		if (action === 'unarchive') {
+			return this.unarchive(c, { ...params, emailIds: ids }, userId);
 		}
 
 		const expand = shouldExpandThread(params) && !['star', 'unstar'].includes(action);
@@ -1807,7 +1937,7 @@ const emailService = {
 
 		if (action === 'read') {
 			await orm(c).update(email)
-				.set({ unread: emailConst.unread.READ })
+				.set({ unread: emailConst.unread.READ, snoozeReturnedAt: null })
 				.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
 				.run();
 		} else if (action === 'unread') {
@@ -1834,7 +1964,7 @@ const emailService = {
 				.run();
 		} else if (action === 'delete') {
 			await orm(c).update(email)
-				.set({ isDel: isDel.DELETE, delTime: toUtcSqlTimestamp() })
+				.set({ isDel: isDel.DELETE, delTime: toUtcSqlTimestamp(), snoozeReturnedAt: null, snoozeUntil: null })
 				.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
 				.run();
 		}
@@ -1956,6 +2086,14 @@ const emailService = {
 			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
 			.run();
 		await storageService.decrementMeasuredBytes(c, bytesByUser);
+
+		await auditService.record(c, {
+			userId,
+			actorId: userId,
+			action: 'email_permanent_delete',
+			target: `emails:${ownedIds.length}`,
+			detail: { count: ownedIds.length }
+		});
 
 		return { deleted: ownedIds.length };
 	},
@@ -2149,7 +2287,7 @@ const emailService = {
 		const delSql = folder === 'trash' ? 'AND e.is_del = 1' : 'AND e.is_del = 0';
 		const folderSql = folder === 'spam'
 			? "AND e.folder = 'spam'"
-			: (folder === 'inbox' ? "AND e.folder = 'inbox'" : '');
+			: (folder === 'inbox' ? "AND e.folder = 'inbox'" : (folder === 'archive' ? "AND e.folder = 'archive'" : ''));
 		const labelSql = labelId > 0
 			? 'AND EXISTS (SELECT 1 FROM email_label el WHERE el.email_id = e.email_id AND el.user_id = ? AND el.label_id = ?)'
 			: '';
@@ -2313,6 +2451,7 @@ const emailService = {
 			eq(email.userId, userId),
 			eq(email.type, emailConst.type.SEND),
 			eq(email.status, emailConst.status.SCHEDULED),
+			eq(email.isUndoSend, 0),
 			eq(email.isDel, isDel.NORMAL)
 		);
 
@@ -2348,33 +2487,80 @@ const emailService = {
 			return { cancelled: 0 };
 		}
 
-		const ownedRows = await orm(c)
-			.select({ emailId: email.emailId })
-			.from(email)
-			.where(and(
-				eq(email.userId, userId),
-				eq(email.status, emailConst.status.SCHEDULED),
-				eq(email.isDel, isDel.NORMAL),
-				inArray(email.emailId, ids)
-			))
-			.all();
+		// Atomically claim only rows still in SCHEDULED status (sentinel status = -1)
+		// so concurrent waitUntil/cron dispatch cannot send an email whose attachments are being removed.
+		const claimedIds = [];
+		for (const id of ids) {
+			const claimed = await c.env.db
+				.prepare(`UPDATE email SET status = -1 WHERE email_id = ? AND user_id = ? AND status = ? AND is_del = 0 RETURNING email_id`)
+				.bind(id, userId, emailConst.status.SCHEDULED)
+				.first();
+			if (claimed?.email_id) {
+				claimedIds.push(claimed.email_id);
+			}
+		}
 
-		const ownedIds = ownedRows.map(r => r.emailId);
-		if (ownedIds.length === 0) {
+		if (claimedIds.length === 0) {
 			return { cancelled: 0 };
 		}
 
-		await attService.removeByEmailIds(c, ownedIds);
-		await starService.removeByEmailIds(c, ownedIds);
+		const bytesByUser = await storageService.measureEmailIdsBytesByUser(c, claimedIds);
+		await attService.removeByEmailIds(c, claimedIds);
+		await starService.removeByEmailIds(c, claimedIds);
 		await orm(c).delete(email)
-			.where(and(eq(email.userId, userId), eq(email.status, emailConst.status.SCHEDULED), inArray(email.emailId, ownedIds)))
+			.where(and(eq(email.userId, userId), eq(email.status, -1), inArray(email.emailId, claimedIds)))
 			.run();
+		await storageService.decrementMeasuredBytes(c, bytesByUser);
 
-		return { cancelled: ownedIds.length };
+		return { cancelled: claimedIds.length };
+	},
+
+	async claimAndDispatchScheduledEmail(c, id) {
+		const claimed = await c.env.db
+			.prepare(`UPDATE email SET status = ? WHERE email_id = ? AND status = ? AND is_del = 0 RETURNING *`)
+			.bind(emailConst.status.SAVING, id, emailConst.status.SCHEDULED)
+			.first();
+
+		if (!claimed) {
+			return { claimed: false, sent: false };
+		}
+
+		const emailRow = mapRawEmailRow(claimed);
+		try {
+			await this.dispatchScheduledEmail(c, emailRow);
+			return { claimed: true, sent: true };
+		} catch (err) {
+			console.error(`Scheduled email ${id} dispatch failed:`, err);
+			await orm(c).update(email)
+				.set({
+					status: emailConst.status.FAILED,
+					message: JSON.stringify({ message: err?.message || 'Scheduled send failed' })
+				})
+				.where(eq(email.emailId, id))
+				.run();
+			return { claimed: true, sent: false, error: err };
+		}
 	},
 
 	async processScheduledEmails(c, nowMs = Date.now()) {
 		const nowSql = toUtcSqlTimestamp(nowMs);
+		// Recover undo-send rows that may have been interrupted mid-waitUntil (stuck in SAVING > 3 min)
+		const staleSavingSql = toUtcSqlTimestamp(nowMs - 3 * 60 * 1000);
+		await c.env.db
+			.prepare(`
+				UPDATE email
+				SET status = ?
+				WHERE status = ?
+					AND is_undo_send = 1
+					AND is_del = 0
+					AND (resend_email_id IS NULL OR resend_email_id = '')
+					AND send_at IS NOT NULL
+					AND send_at <= ?
+			`)
+			.bind(emailConst.status.SCHEDULED, emailConst.status.SAVING, staleSavingSql)
+			.run()
+			.catch(() => {});
+
 		const dueRes = await c.env.db
 			.prepare(`SELECT email_id FROM email WHERE status = ? AND is_del = 0 AND send_at IS NOT NULL AND send_at <= ? ORDER BY send_at ASC LIMIT 50`)
 			.bind(emailConst.status.SCHEDULED, nowSql)
@@ -2385,31 +2571,10 @@ const emailService = {
 		let failed = 0;
 
 		for (const id of dueIds) {
-			// Atomically claim the scheduled row to avoid duplicate sends across concurrent crons
-			const claimed = await c.env.db
-				.prepare(`UPDATE email SET status = ? WHERE email_id = ? AND status = ? AND is_del = 0 RETURNING *`)
-				.bind(emailConst.status.SAVING, id, emailConst.status.SCHEDULED)
-				.first();
-
-			if (!claimed) {
-				continue;
-			}
-
-			const emailRow = mapRawEmailRow(claimed);
-			try {
-				await this.dispatchScheduledEmail(c, emailRow);
-				sent++;
-			} catch (err) {
-				failed++;
-				console.error(`Scheduled email ${id} dispatch failed:`, err);
-				await orm(c).update(email)
-					.set({
-						status: emailConst.status.FAILED,
-						message: JSON.stringify({ message: err?.message || 'Scheduled send failed' })
-					})
-					.where(eq(email.emailId, id))
-					.run();
-			}
+			const res = await this.claimAndDispatchScheduledEmail(c, id);
+			if (!res.claimed) continue;
+			if (res.sent) sent++;
+			else failed++;
 		}
 
 		return { processed: sent + failed, sent, failed };
@@ -2521,6 +2686,10 @@ const emailService = {
 			await userService.incrUserSendCount(c, allRecipients.length, emailRow.userId);
 		}
 
+		if (Number(userRow?.autoAddContacts ?? 1) === 1) {
+			await contactService.recordRecipients(c, emailRow.userId, allRecipients);
+		}
+
 		const dateStr = dayjs().format('YYYY-MM-DD');
 		let daySendTotal = await c.env.kv.get(kvConst.SEND_DAY_COUNT + dateStr);
 		if (!daySendTotal) {
@@ -2553,6 +2722,218 @@ const emailService = {
 		const list = [row];
 		await this.emailAddAtt(c, list);
 		return list[0];
+	},
+
+	async archive(c, params, userId) {
+		const ids = normalizeEmailIds(params?.emailIds || params?.emailId);
+		if (ids.length === 0) return { affected: 0 };
+		const expand = shouldExpandThread(params);
+		const targetRows = await this.resolveOwnedRows(c, userId, ids, {
+			expandThread: expand,
+			folder: expand ? emailConst.folder.INBOX : null,
+			isDelFilter: isDel.NORMAL
+		});
+		const ownedIds = targetRows
+			.filter(r => !expand || r.type === emailConst.type.RECEIVE)
+			.map(r => r.emailId);
+		if (ownedIds.length === 0) return { affected: 0 };
+
+		await orm(c)
+			.update(email)
+			.set({ folder: emailConst.folder.ARCHIVE, snoozeReturnedAt: null, snoozeUntil: null })
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+			.run();
+		return { affected: ownedIds.length };
+	},
+
+	async unarchive(c, params, userId) {
+		const ids = normalizeEmailIds(params?.emailIds || params?.emailId);
+		if (ids.length === 0) return { affected: 0 };
+		const expand = shouldExpandThread(params);
+		const targetRows = await this.resolveOwnedRows(c, userId, ids, {
+			expandThread: expand,
+			folder: expand ? emailConst.folder.ARCHIVE : null,
+			isDelFilter: isDel.NORMAL
+		});
+		const ownedIds = targetRows.map(r => r.emailId);
+		if (ownedIds.length === 0) return { affected: 0 };
+
+		await orm(c)
+			.update(email)
+			.set({ folder: emailConst.folder.INBOX })
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+			.run();
+		return { affected: ownedIds.length };
+	},
+
+	async archiveList(c, params, userId) {
+		let { emailId, size, timeSort, labelId } = params || {};
+		size = Number(size) || 20;
+		emailId = Number(emailId);
+		timeSort = Number(timeSort);
+		labelId = Number(labelId) || 0;
+		if (size > 50) size = 50;
+		if (!emailId) emailId = timeSort ? 0 : 9999999999;
+
+		const conds = [
+			eq(email.userId, userId),
+			eq(email.isDel, isDel.NORMAL),
+			eq(email.folder, emailConst.folder.ARCHIVE),
+			ne(email.status, emailConst.status.SAVING),
+			ne(email.status, emailConst.status.SCHEDULED)
+		];
+		if (labelId > 0) {
+			const ownedLabel = await labelService.selectByIdForUser(c, labelId, userId);
+			if (!ownedLabel) return { list: [], total: 0 };
+			conds.push(sql`EXISTS (SELECT 1 FROM email_label el WHERE el.email_id = ${email.emailId} AND el.user_id = ${userId} AND el.label_id = ${labelId})`);
+		}
+
+		const baseCond = and(...conds);
+		const query = orm(c)
+			.select({ ...email, starId: star.starId })
+			.from(email)
+			.leftJoin(star, and(eq(star.emailId, email.emailId), eq(star.userId, userId)))
+			.where(and(baseCond, timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId)));
+
+		if (timeSort) query.orderBy(asc(email.emailId));
+		else query.orderBy(desc(email.emailId));
+
+		const [rows, totalRow] = await Promise.all([
+			query.limit(size).all(),
+			orm(c).select({ total: count() }).from(email).where(baseCond).get()
+		]);
+
+		const list = rows.map(item => ({
+			...item,
+			isStar: item.starId != null ? 1 : 0,
+			threadCount: 1
+		}));
+		await this.emailAddAtt(c, list);
+		return { list, total: Number(totalRow?.total || 0) };
+	},
+
+	async snooze(c, params, userId) {
+		const ids = normalizeEmailIds(params?.emailIds || params?.emailId);
+		const snoozeUntil = Number(params?.snoozeUntil);
+		if (!Number.isFinite(snoozeUntil) || snoozeUntil <= Date.now()) {
+			throw new BizError(t('invalidSnoozeTime'));
+		}
+		if (ids.length === 0) return { affected: 0 };
+
+		const expand = shouldExpandThread(params);
+		const targetRows = await this.resolveOwnedRows(c, userId, ids, {
+			expandThread: expand,
+			folder: emailConst.folder.INBOX,
+			isDelFilter: isDel.NORMAL
+		});
+		// Only snooze received inbox emails (never drag Spam/Archive/Sent into Snoozed/Inbox)
+		const ownedIds = targetRows
+			.filter(r => r.type === emailConst.type.RECEIVE && (r.folder || emailConst.folder.INBOX) === emailConst.folder.INBOX)
+			.map(r => r.emailId);
+		if (ownedIds.length === 0) return { affected: 0 };
+
+		await orm(c)
+			.update(email)
+			.set({ snoozeUntil: Math.floor(snoozeUntil), snoozeReturnedAt: null })
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+			.run();
+		return { affected: ownedIds.length, snoozeUntil: Math.floor(snoozeUntil) };
+	},
+
+	async unsnooze(c, params, userId) {
+		const ids = normalizeEmailIds(params?.emailIds || params?.emailId);
+		if (ids.length === 0) return { affected: 0 };
+
+		const expand = shouldExpandThread(params);
+		const targetRows = await this.resolveOwnedRows(c, userId, ids, {
+			expandThread: expand,
+			folder: null,
+			isDelFilter: isDel.NORMAL
+		});
+		const ownedIds = targetRows.map(r => r.emailId);
+		if (ownedIds.length === 0) return { affected: 0 };
+
+		await orm(c)
+			.update(email)
+			.set({ snoozeUntil: null })
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ownedIds)))
+			.run();
+		return { affected: ownedIds.length };
+	},
+
+	async snoozedList(c, params, userId) {
+		let size = Number(params?.size) || 30;
+		if (size > 50) size = 50;
+		const nowMs = Date.now();
+
+		const res = await c.env.db
+			.prepare(`
+				SELECT e.*, s.star_id
+				FROM email e
+				LEFT JOIN star s ON s.email_id = e.email_id AND s.user_id = ?1
+				WHERE e.user_id = ?1
+					AND e.is_del = 0
+					AND e.snooze_until IS NOT NULL
+					AND e.snooze_until > ?2
+				ORDER BY e.snooze_until ASC, e.email_id DESC
+				LIMIT ?3
+			`)
+			.bind(userId, nowMs, size)
+			.all();
+
+		const totalRow = await c.env.db
+			.prepare(`SELECT COUNT(*) AS total FROM email WHERE user_id = ?1 AND is_del = 0 AND snooze_until IS NOT NULL AND snooze_until > ?2`)
+			.bind(userId, nowMs)
+			.first();
+
+		const list = (res.results || []).map(mapRawEmailRow);
+		await this.emailAddAtt(c, list);
+		return { list, total: Number(totalRow?.total || 0) };
+	},
+
+	async processDueSnoozedEmails(c, nowMs = Date.now()) {
+		if (!c?.env?.db) return { returned: 0 };
+		let returned = 0;
+		try {
+			const dueRes = await c.env.db
+				.prepare(`SELECT email_id FROM email WHERE is_del = 0 AND snooze_until IS NOT NULL AND snooze_until <= ?1 ORDER BY snooze_until ASC LIMIT 50`)
+				.bind(nowMs)
+				.all();
+			const ids = (dueRes.results || []).map(r => r.email_id);
+			for (const id of ids) {
+				const claimed = await c.env.db
+					.prepare(`
+						UPDATE email
+						SET snooze_until = NULL,
+							snooze_returned_at = ?1,
+							unread = 0,
+							folder = 'inbox'
+						WHERE email_id = ?2
+							AND is_del = 0
+							AND snooze_until IS NOT NULL
+							AND snooze_until <= ?1
+						RETURNING *
+					`)
+					.bind(nowMs, id)
+					.first();
+				if (!claimed) continue;
+				returned++;
+				const row = mapRawEmailRow(claimed);
+				if (row.type === emailConst.type.RECEIVE) {
+					try {
+						const uRow = await userService.selectById(c, row.userId);
+						if (uRow) {
+							await pushService.notifySnoozeReturned(c, uRow, row);
+						}
+					} catch (err) {
+						console.warn('[snooze] push notify failed:', err?.message || err);
+					}
+				}
+			}
+		} catch (err) {
+			console.warn('[snooze] processDueSnoozedEmails failed:', err?.message || err);
+		}
+		return { returned };
 	}
 };
 

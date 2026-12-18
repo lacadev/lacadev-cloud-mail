@@ -9,6 +9,7 @@ import oauthService from "./service/oauth-service";
 import analysisService from './service/analysis-service';
 import rateLimit from './utils/rate-limit';
 import storageService from './service/storage-service';
+import auditService from './service/audit-service';
 export default {
 	 async fetch(req, env, ctx) {
 
@@ -30,6 +31,7 @@ export default {
 	async scheduled(c, env, ctx) {
 		if (c.cron === '*/5 * * * *') {
 			await emailService.processScheduledEmails({ env })
+			await emailService.processDueSnoozedEmails({ env })
 			return;
 		}
 
@@ -43,7 +45,9 @@ export default {
 		await userService.resetDaySendCount({ env })
 		await emailService.completeReceiveAll({ env })
 		await emailService.purgeExpiredTrash({ env })
+		await auditService.purgeOldLogs({ env })
 		await emailService.processScheduledEmails({ env })
+		await emailService.processDueSnoozedEmails({ env })
 		await storageService.recalculateAllUsersStorage({ env })
 		const deleteOrphans = env.orphan_cleanup_delete === 'true' || env.orphan_cleanup_delete === true
 		await attService.cleanOrphanAttachments({ env }, { dryRun: !deleteOrphans, persistCursor: true })

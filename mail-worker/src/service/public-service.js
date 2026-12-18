@@ -14,6 +14,8 @@ import { isDel, roleConst } from '../const/entity-const';
 import email from '../entity/email';
 import userService from './user-service';
 import KvConst from '../const/kv-const';
+import rateLimit from '../utils/rate-limit';
+import totpService from './totp-service';
 
 const publicService = {
 
@@ -173,20 +175,39 @@ const publicService = {
 
 	async verifyUser(c, params) {
 
-		const { email, password } = params
+		const { email, password, code } = params || {};
+
+		await rateLimit.assertLoginAllowed(c, email);
 
 		const userRow = await userService.selectByEmailIncludeDel(c, email);
 
 		if (email !== c.env.admin) {
+			await rateLimit.recordLoginFailure(c, email);
 			throw new BizError(t('notAdmin'));
 		}
 
 		if (!userRow || userRow.isDel === isDel.DELETE) {
+			await rateLimit.recordLoginFailure(c, email);
 			throw new BizError(t('notExistUser'));
 		}
 
 		if (!await cryptoUtils.verifyPassword(password, userRow.salt, userRow.password)) {
+			await rateLimit.recordLoginFailure(c, email);
 			throw new BizError(t('IncorrectPwd'));
+		}
+
+		await rateLimit.resetLoginEmailLimit(c, email);
+
+		if (Number(userRow.totpEnabled) === 1) {
+			if (!code) {
+				throw new BizError(t('invalidTwoFaCode'));
+			}
+			await rateLimit.consume2faUserAttempt(c, userRow.userId);
+			const check = await totpService.verifyUserCode(c, userRow, code, { consumeRecovery: true });
+			if (!check.valid) {
+				throw new BizError(t('invalidTwoFaCode'));
+			}
+			await rateLimit.release2faUserAttemptOnSuccess(c, userRow.userId);
 		}
 	}
 

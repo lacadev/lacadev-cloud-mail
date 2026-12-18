@@ -555,3 +555,88 @@ html[data-theme-to="light"]::view-transition-old(root) {
     from { clip-path: circle(var(--vt-end-radius, 0px) at var(--vt-x) var(--vt-y)); }
     to   { clip-path: circle(0px at var(--vt-x) var(--vt-y)); }
 }
+
+/* =============================================================================
+   Phase 11.6 — Unified Multi-Device Breakpoints & Mobile/Touch/iOS Polish
+   4 shared breakpoints across the entire app:
+   - Mobile : < 768px              (@media (max-width: 767px))
+   - Tablet : 768px – 1023px       (@media (min-width: 768px) and (max-width: 1023px))
+   - Laptop : 1024px – 1439px      (@media (min-width: 1024px) and (max-width: 1439px))
+   - PC     : >= 1440px            (@media (min-width: 1440px))
+   ============================================================================= */
+
+html, body, #app {
+    height: 100vh;
+    height: 100dvh;
+    overflow-x: hidden;
+}
+
+/* Touch devices: minimum 44x44px tap targets */
+@media (pointer: coarse) {
+    .icon-btn {
+        min-width: 44px;
+        min-height: 44px;
+        width: 44px;
+        height: 44px;
+    }
+
+    .el-checkbox__inner {
+        width: 18px;
+        height: 18px;
+    }
+}
+
+/* Mobile (< 768px): iOS anti-zoom 16px inputs, bottom-sheet/full-screen dialogs */
+@media (max-width: 767px) {
+    input,
+    textarea,
+    select,
+    .el-input__inner,
+    .el-textarea__inner,
+    .el-input-tag__input {
+        font-size: 16px !important;
+    }
+
+    .el-overlay-dialog {
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding: 0 !important;
+    }
+
+    .el-dialog {
+        width: 100vw !important;
+        max-width: 100vw !important;
+        margin: 0 !important;
+        border-radius: 12px 12px 0 0 !important;
+        max-height: 92dvh;
+        display: flex;
+        flex-direction: column;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .el-dialog__body {
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        max-height: calc(92dvh - 110px);
+    }
+
+    .el-message-box {
+        width: calc(100vw - 24px) !important;
+        max-width: 420px !important;
+    }
+}
+
+/* Wide PC (>= 1440px): keep reader and email list readable on 1920px+ screens */
+@media (min-width: 1440px) {
+    .email-container .email-row {
+        padding-left: 16px;
+        padding-right: 16px;
+    }
+
+    .box .container {
+        max-width: 1120px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+}

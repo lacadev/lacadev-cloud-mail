@@ -163,7 +163,29 @@ const storageService = {
 			.bind(uid, emailConst.status.SAVING, uid)
 			.first();
 
-		const total = Math.max(0, Number(row?.total_bytes || 0));
+		let draftBytes = 0;
+		try {
+			const dRows = await c.env.db
+				.prepare(`SELECT content, attachments_json FROM draft WHERE user_id = ?`)
+				.bind(uid)
+				.all();
+			for (const d of dRows.results || []) {
+				draftBytes += utf8ByteLength(d.content || '');
+				try {
+					const atts = JSON.parse(d.attachments_json || '[]');
+					if (Array.isArray(atts)) {
+						for (const a of atts) {
+							const sz = Number(a?.size || 0);
+							if (Number.isFinite(sz) && sz > 0) draftBytes += sz;
+						}
+					}
+				} catch (_) {}
+			}
+		} catch (_) {
+			// draft table may not exist before v3_10DB
+		}
+
+		const total = Math.max(0, Number(row?.total_bytes || 0) + draftBytes);
 		await c.env.db
 			.prepare(`UPDATE user SET storage_used = ? WHERE user_id = ?`)
 			.bind(total, uid)
@@ -182,6 +204,34 @@ const storageService = {
 			)
 			.bind(emailConst.status.SAVING)
 			.run();
+
+		try {
+			const dRows = await c.env.db
+				.prepare(`SELECT user_id, content, attachments_json FROM draft`)
+				.all();
+			const draftByUser = new Map();
+			for (const d of dRows.results || []) {
+				const uid = Number(d.user_id);
+				let bytes = utf8ByteLength(d.content || '');
+				try {
+					const atts = JSON.parse(d.attachments_json || '[]');
+					if (Array.isArray(atts)) {
+						for (const a of atts) {
+							const sz = Number(a?.size || 0);
+							if (Number.isFinite(sz) && sz > 0) bytes += sz;
+						}
+					}
+				} catch (_) {}
+				if (uid > 0 && bytes > 0) {
+					draftByUser.set(uid, (draftByUser.get(uid) || 0) + bytes);
+				}
+			}
+			for (const [uid, bytes] of draftByUser.entries()) {
+				await this.adjustUserStorage(c, uid, bytes);
+			}
+		} catch (_) {
+			// draft table may not exist before v3_10DB
+		}
 	}
 };
 

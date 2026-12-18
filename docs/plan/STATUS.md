@@ -844,3 +844,201 @@ Cần duyệt: không có (không cài thêm package, không xoá file).
 Việc chủ dự án phải tự làm:
 1. Sau khi deploy bản mới, gọi `POST /api/init` với header `x-init-secret` để chạy migration `v3_9DB`.
 2. (Tuỳ chọn, để bật thông báo đẩy) Tạo cặp khoá VAPID theo hướng dẫn trong `docs/deploy.md` mục 1.3 và cài secrets `vapid_public_key`, `vapid_private_key`, `vapid_subject`.
+
+PHASE 11 PROGRESS: xong 11.1 (TOTP RFC 6238, mã hoá AES-GCM/HKDF, 10 mã khôi phục, luồng login/OAuth 2FA + rate-limit, admin tắt 2FA, thẻ Bảo mật & hộp thoại 3 bước)
+PHASE 11 PROGRESS: xong 11.2 (phiên đăng nhập object trong KV tương thích chuỗi cũ, throttle lastActive 10 phút, API /my/sessions, đổi mật khẩu cần mật khẩu cũ và huỷ phiên khác, UI phiên trong thẻ Bảo mật)
+PHASE 11 PROGRESS: xong 11.3 (cảnh báo đăng nhập lạ qua push + banner Đúng là tôi, bảng audit_log + cron dọn 90 ngày, ghi sự kiện bảo mật/admin không chứa secret, trang admin Nhật ký quyền audit:view & hoạt động bảo mật cá nhân)
+PHASE 11 PROGRESS: xong 11.4 (hoàn tác gửi dùng chung claim nguyên tử + toast đếm ngược, nháp lưu server dưới tiền tố draft-att/ tính dung lượng + tự lưu 2s + chuyển nháp IndexedDB, danh bạ CSV/vCard + gợi ý khi gõ + tự lưu khi gửi, mẫu trả lời nhanh lọc HTML + chèn tại con trỏ)
+PHASE 11 PROGRESS: xong 11.5 (thư mục Lưu trữ + lọc quy tắc + xuất mbox, Tạm ẩn + cron 5 phút trả thư về + nhóm Nhắc lại đầu trang 1 + thông báo đẩy, 17 phím tắt kiểu Gmail & hộp thoại ? đủ 3 ngôn ngữ)
+PHASE 11 PROGRESS: xong 11.6 (gom 4 mốc Mobile/Tablet/Laptop/PC vào style.css, tablet landscape rail chỉ icon, dialog bottom-sheet ≤767px, thẻ di động cho Người dùng/Vai trò/Danh bạ/Nhật ký, cảm ứng 44px, iOS 16px/100dvh/safe-area, kéo xuống làm mới & vuốt mép trái quay lại)
+PHASE 11 PROGRESS: xong 11.7 (PWA manifest & monochrome SVG/PNG icons 192/512/maskable/180, offline.html fallback, push-sw update/badge/tag, install & SW update prompts, iOS 16.4+/Home Screen push UX)
+PHASE 11 PROGRESS: xong 11.8 (RFC 5987 Content-Disposition cho tên file tiếng Việt ở mọi nơi ghi/đọc R2/KV/S3, cập nhật README.md & docs/deploy.md, bổ sung test phase11-security.spec.js & phase11-features.spec.js, build + 84/84 Vitest pass + kiểm tra giao diện 8 bề rộng sáng/tối en/vi)
+
+## PHASE 11 READY FOR REVIEW
+Thời gian: 2026-12-18 10:32
+Đã làm: 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 11.7, 11.8
+Chưa làm / lệch plan (lý do):
+- Không có mã QR cho 2FA theo đúng quy định của plan (không tự cài package; xem mục `Cần duyệt` bên dưới về đề xuất package `uqr`). Bước (1) của hộp thoại bật 2FA hiển thị mã bí mật chia nhóm 4 ký tự có nút Sao chép và link `otpauth://` mở trực tiếp ứng dụng xác thực.
+File đã sửa:
+- `README.md`
+- `docs/deploy.md`
+- `mail-vue/index.html`
+- `mail-vue/vite.config.js`
+- `mail-vue/public/push-sw.js`
+- `mail-vue/src/style.css`
+- `mail-vue/src/router/index.js`
+- `mail-vue/src/perm/perm.js`
+- `mail-vue/src/store/email.js`
+- `mail-vue/src/request/email.js`
+- `mail-vue/src/request/login.js`
+- `mail-vue/src/request/my.js`
+- `mail-vue/src/request/user.js`
+- `mail-vue/src/layout/index.vue`
+- `mail-vue/src/layout/aside/index.vue`
+- `mail-vue/src/layout/write/index.vue`
+- `mail-vue/src/components/email-scroll/index.vue`
+- `mail-vue/src/components/filter-rule-dialog/index.vue`
+- `mail-vue/src/components/tiny-editor/index.vue`
+- `mail-vue/src/views/login/index.vue`
+- `mail-vue/src/views/content/index.vue`
+- `mail-vue/src/views/draft/index.vue`
+- `mail-vue/src/views/setting/index.vue`
+- `mail-vue/src/views/user/index.vue`
+- `mail-vue/src/views/role/index.vue`
+- `mail-vue/src/i18n/en.js`
+- `mail-vue/src/i18n/vi.js`
+- `mail-vue/src/i18n/zh.js`
+- `mail-worker/src/index.js`
+- `mail-worker/src/init/init.js`
+- `mail-worker/src/hono/webs.js`
+- `mail-worker/src/const/entity-const.js`
+- `mail-worker/src/const/kv-const.js`
+- `mail-worker/src/entity/email.js`
+- `mail-worker/src/entity/user.js`
+- `mail-worker/src/security/security.js`
+- `mail-worker/src/utils/file-utils.js`
+- `mail-worker/src/utils/rate-limit.js`
+- `mail-worker/src/api/email-api.js`
+- `mail-worker/src/api/export-api.js`
+- `mail-worker/src/api/login-api.js`
+- `mail-worker/src/api/r2-api.js`
+- `mail-worker/src/service/att-service.js`
+- `mail-worker/src/service/email-service.js`
+- `mail-worker/src/service/export-service.js`
+- `mail-worker/src/service/filter-rule-service.js`
+- `mail-worker/src/service/kv-obj-service.js`
+- `mail-worker/src/service/login-service.js`
+- `mail-worker/src/service/oauth-service.js`
+- `mail-worker/src/service/push-service.js`
+- `mail-worker/src/service/r2-service.js`
+- `mail-worker/src/service/role-service.js`
+- `mail-worker/src/service/s3-service.js`
+- `mail-worker/src/service/setting-service.js`
+- `mail-worker/src/service/storage-service.js`
+- `mail-worker/src/service/user-service.js`
+- `mail-worker/src/i18n/en.js`
+- `mail-worker/src/i18n/vi.js`
+- `mail-worker/src/i18n/zh.js`
+File mới:
+- `mail-worker/src/utils/totp.js`
+- `mail-worker/src/utils/session-utils.js`
+- `mail-worker/src/entity/audit-log.js`
+- `mail-worker/src/entity/draft.js`
+- `mail-worker/src/entity/contact.js`
+- `mail-worker/src/entity/reply-template.js`
+- `mail-worker/src/service/totp-service.js`
+- `mail-worker/src/service/session-service.js`
+- `mail-worker/src/service/audit-service.js`
+- `mail-worker/src/service/draft-service.js`
+- `mail-worker/src/service/contact-service.js`
+- `mail-worker/src/service/reply-template-service.js`
+- `mail-worker/src/api/totp-api.js`
+- `mail-worker/src/api/session-api.js`
+- `mail-worker/src/api/audit-api.js`
+- `mail-worker/src/api/draft-api.js`
+- `mail-worker/src/api/contact-api.js`
+- `mail-worker/src/api/reply-template-api.js`
+- `mail-worker/test/phase11-security.spec.js`
+- `mail-worker/test/phase11-features.spec.js`
+- `mail-vue/public/icons/icon.svg`
+- `mail-vue/public/icons/icon-maskable.svg`
+- `mail-vue/public/icons/icon-192.png`
+- `mail-vue/public/icons/icon-512.png`
+- `mail-vue/public/icons/icon-512-maskable.png`
+- `mail-vue/public/icons/apple-touch-icon-180.png`
+- `mail-vue/public/offline.html`
+- `mail-vue/src/utils/pwa.js`
+- `mail-vue/src/utils/ua-parser.js`
+- `mail-vue/src/request/audit.js`
+- `mail-vue/src/request/contact.js`
+- `mail-vue/src/request/draft.js`
+- `mail-vue/src/request/reply-template.js`
+- `mail-vue/src/components/security-card/index.vue`
+- `mail-vue/src/components/reply-templates-card/index.vue`
+- `mail-vue/src/components/snooze-dialog/index.vue`
+- `mail-vue/src/components/keyboard-shortcuts/index.vue`
+- `mail-vue/src/components/pwa-prompt/index.vue`
+- `mail-vue/src/views/audit-log/index.vue`
+- `mail-vue/src/views/contacts/index.vue`
+- `mail-vue/src/views/archive/index.vue`
+- `mail-vue/src/views/snoozed/index.vue`
+Migration mới: `v3_10DB` trong `mail-worker/src/init/init.js` (idempotent, chạy sau `v3_9DB` trong `init()`):
+- Thêm các cột trên `user`: `totp_secret TEXT DEFAULT ''`, `totp_enabled INTEGER NOT NULL DEFAULT 0`, `totp_last_step INTEGER NOT NULL DEFAULT 0`, `recovery_codes TEXT DEFAULT '[]'`, `undo_send_seconds INTEGER NOT NULL DEFAULT 10`, `auto_add_contacts INTEGER NOT NULL DEFAULT 1`, `keyboard_shortcuts INTEGER NOT NULL DEFAULT 1`.
+- Thêm các cột trên `email`: `is_undo_send INTEGER NOT NULL DEFAULT 0`, `snooze_until INTEGER DEFAULT NULL`, `snooze_returned_at INTEGER DEFAULT NULL` + index `idx_email_snooze_until`, `idx_email_user_snooze_returned`.
+- Tạo 4 bảng mới: `audit_log` (index `idx_audit_log_create_time`, `idx_audit_log_user_id`), `draft` (index `idx_draft_user`), `contact` (`UNIQUE(user_id, email)`, index `idx_contact_user_usage`), `reply_template` (index `idx_reply_template_user`).
+- Chèn quyền mới (`INSERT OR IGNORE INTO perm`): `(37, '审计日志', NULL, 0, 1, 5.5)` và `(38, '日志查看', 'audit:view', 37, 2, 0)`.
+Key i18n mới (đủ `en.js`, `vi.js`, `zh.js`, khớp 100% số lượng key — FE: 781/781/781, BE: 130/130/130, 0 ký tự `@ { } | $` chưa escape):
+- Backend: các key cho 2FA (`twoFaAlreadyEnabled`, `twoFaNotEnabled`, `twoFaSetupExpired`, `invalidTwoFaCode`, `twoFaCodeReplayed`, `twoFaTicketExpired`, `twoFaTooManyAttempts`), phiên & mật khẩu (`currentPwdRequired`, `sessionNotFound`), nháp (`draftNotFound`, `draftLimit`), danh bạ (`contactNotFound`, `contactExists`, `contactLimit`, `invalidCsv`), mẫu trả lời (`templateNotFound`, `templateNameEmpty`, `templateLimit`, `templateTooLarge`), tạm ẩn (`invalidSnoozeTime`), và dịch tên quyền `perms` (`审计日志`, `日志查看`).
+- Frontend: toàn bộ bộ key cho 11.1 (Bảo mật & 2FA wizard 3 bước, mã khôi phục, admin tắt 2FA), 11.2 (phiên đăng nhập, đổi mật khẩu bắt buộc mật khẩu hiện tại), 11.3 (cảnh báo đăng nhập lạ & nhật ký hoạt động), 11.4 (hoàn tác gửi, nháp server & trạng thái lưu/xung đột, danh bạ & nhập/xuất CSV/vCard, mẫu trả lời nhanh), 11.5 (Lưu trữ, Tạm ẩn + Nhắc lại, 17 phím tắt + hộp thoại trợ giúp), 11.7 (PWA cài ứng dụng, hướng dẫn iOS Share → Add to Home Screen, banner cập nhật SW, hướng dẫn thông báo đẩy iOS < 16.4 và iOS chưa cài ra Màn hình chính).
+Kiểm tra:
+- `esbuild` kiểm tra cú pháp toàn bộ file trong `mail-worker/src`: `BACKEND_ESBUILD_OK`
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.75s`; đã kiểm tra đầy đủ file sinh ra trong `mail-worker/dist/`: `manifest.webmanifest` (đủ `id`, `start_url: "/inbox"`, `scope`, `display: "standalone"`, `orientation`, `categories`, icon 192/512/maskable, shortcuts Compose/Inbox), `offline.html`, `push-sw.js`, `icons/icon-192.png`, `icons/icon-512.png`, `icons/icon-512-maskable.png`, `icons/apple-touch-icon-180.png` (giữ nguyên `mail-pwa.png` cũ).
+- Kiểm tra tĩnh i18n & template: `FE counts: 781 781 781`, `BE counts: 130 130 130`, `I18N_CHECK_DONE` (0 key thiếu, 0 ký tự đặc biệt chưa escape); 0 `v-perm` trên `<el-tooltip>`.
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: **`Test Files 11 passed (11) | Tests 84 passed (84)`** trong `16.36s` (bao gồm 9 file test cũ 73/73 pass không hồi quy + `phase11-security.spec.js` 5/5 pass + `phase11-features.spec.js` 6/6 pass).
+- Chạy thử thực tế (`wrangler dev --config wrangler-dev.toml` + Chrome headless CDP, đã tắt sạch server sau khi kiểm tra):
+  - `POST /api/init` chạy 2 lần liên tiếp đều trả HTTP `200` (`INIT_2X_OK`).
+  - `/manifest.webmanifest` và `/offline.html` trả HTTP `200` (`PWA_ASSETS_OK`); trang có đủ `<link rel="manifest">`, `<link rel="apple-touch-icon">`, `viewport-fit=cover` (`META_CHECK`).
+  - Đã kiểm tra **8 bề rộng màn hình: `360, 390, 768, 820, 1024, 1280, 1440, 1920`**, cả **sáng & tối**, cả **`en` & `vi`**, qua các tuyến `/login`, `/offline.html`, `/inbox`, `/setting`, `/contacts`, `/audit-log`, `/archive`, `/snoozed`, `/user`, `/role`, `/sys-setting`: **`OVERFLOWS: []` (0 cuộn ngang)** và **`CONSOLE_ERRORS: []` (0 lỗi console / JS exception)**.
+Cần duyệt:
+- **Mã QR cho 2FA:** đề xuất cài package `uqr` (MIT, không phụ thuộc, siêu nhẹ) nếu chủ dự án muốn bổ sung mã QR ở Bước 1 của hộp thoại bật 2FA. Hiện tại giữ đúng theo plan là không cài package mới, dùng mã bí mật nhóm 4 ký tự + nút Sao chép + link `otpauth://`.
+Việc chủ dự án phải tự làm:
+1. Sau khi deploy bản mới, chạy `POST /api/init` với header `x-init-secret` ở cả máy cục bộ và production để chạy migration `v3_10DB`.
+2. Thử thực tế trên điện thoại thật (Android Chrome/Edge và iPhone/iPad Safari iOS 16.4+): cài app ra Màn hình chính, bật thông báo đẩy trong Cài đặt → Thông báo, gửi một thư thử tới chính mình để kiểm tra thông báo đẩy và huy hiệu số thư chưa đọc trên icon app.
+
+## PHASE 11 READY FOR REVIEW (round 2)
+Thời gian: 2026-12-18 11:38
+Đã làm: Sửa toàn bộ **R1–R7** và toàn bộ **N1–N9** theo mục `PHASE 11 CHANGES REQUESTED` trong `docs/plan/REVIEW.md`.
+Chưa làm / lệch plan (lý do): Giữ nguyên ngoại lệ theo plan không cài package QR cho 2FA (xem mục `Cần duyệt` ở round 1 về `uqr`).
+File đã sửa ở round 2:
+- `mail-vue/public/push-sw.js` (R1)
+- `mail-vue/src/views/setting/index.vue` (R2, N9)
+- `mail-vue/src/layout/index.vue` (N9)
+- `mail-worker/src/service/email-service.js` (R3, R5, R6, N5)
+- `mail-worker/src/service/filter-rule-service.js` (N3)
+- `mail-worker/src/service/draft-service.js` (R4, N7)
+- `mail-worker/src/service/user-service.js` (N7)
+- `mail-worker/src/service/contact-service.js` (N4)
+- `mail-worker/src/utils/rate-limit.js` (R7)
+- `mail-worker/src/service/totp-service.js` (R7)
+- `mail-worker/src/service/login-service.js` (R7)
+- `mail-worker/src/const/kv-const.js` (N1)
+- `mail-worker/src/security/security.js` (N1)
+- `mail-worker/src/service/session-service.js` (N1)
+- `mail-worker/src/service/public-service.js` (N2)
+- `mail-worker/src/service/audit-service.js` (N6)
+- `docs/deploy.md` (N8)
+- `mail-worker/test/phase11-security.spec.js` (bổ sung test R7, N2, N6)
+- `mail-worker/test/phase11-features.spec.js` (bổ sung test R3, R4, R5, R6, N5)
+File mới ở round 2: không có.
+Migration mới: không có (giữ nguyên `v3_10DB`).
+Key i18n mới: không có.
+Chi tiết sửa:
+- **R1 (`mail-vue/public/push-sw.js`):** Nâng cache lên `cloudmail-offline-v2` (tự xoá `v1` khi activate). Khi `install`, tải `/offline` (fallback `/offline.html`) với `redirect: 'follow'` rồi lưu bản `new Response(body, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })` không có cờ `redirected`; khi trả từ cache ở sự kiện `fetch` điều hướng cũng bọc lại `new Response(...)` sạch để tránh `ERR_FAILED` do redirect `307 → /offline` của Cloudflare Assets.
+- **R2 (`mail-vue/src/views/setting/index.vue`):** Đưa bộ style dùng chung của thẻ cài đặt (`.settings-card`, `.card-title`, `.card-content`, `.setting-row`, `.row-label`, `.row-value`, `.value-inline`, `.value-text`, `.pref-toggle-row`, `.pref-desc`) sang `.setting-page :deep(...)` để áp dụng đồng bộ cho cả `SecurityCard` và `ReplyTemplatesCard` (đồng bộ mốc responsive `< 768px`).
+- **R3 (`mail-worker/src/service/email-service.js`):** Loại các thư/hội thoại thuộc nhóm **Nhắc lại** (`snooze_returned_at >= reminderCutoffMs`) ngay trong câu SQL (`HAVING MAX(CASE WHEN e.snooze_returned_at IS NOT NULL AND e.snooze_returned_at >= ? THEN 1 ELSE 0 END) = 0` ở chế độ hội thoại, và điều kiện `WHERE` ở chế độ không hội thoại) trước `LIMIT` trên mọi trang. Trang 1 luôn trả đủ `size` dòng để cuộn vô hạn không bị cắt sớm, và các trang sau không bao giờ lặp lại thư đã nằm trong nhóm Nhắc lại.
+- **R4 (`mail-worker/src/service/draft-service.js`):** Khi giữ lại đính kèm cũ theo `key`, luôn lấy `size` (và metadata gốc) từ `attachments_json` đang lưu trên server (`prevMetaMap`), tuyệt đối không tin `item.size` từ client.
+- **R5 (`mail-worker/src/service/email-service.js`):** Trong `cancelScheduled`, claim nguyên tử trước bằng `UPDATE email SET status = -1 WHERE email_id = ? AND user_id = ? AND status = SCHEDULED AND is_del = 0 RETURNING email_id`; chỉ xoá R2/sao/trừ dung lượng và đếm `cancelled` trên đúng các dòng claim được.
+- **R6 (`mail-worker/src/service/email-service.js`):** Chỉ dùng `ctx.waitUntil` khi `effectiveUndoSeconds <= 15` (cửa sổ 20–30 giây để cron 5 phút gửi an toàn, tránh bị dừng worker giữa chừng ở mốc ~30s); đồng thời `processScheduledEmails` tự phục hồi các dòng `is_undo_send = 1` kẹt ở `status = SAVING` quá 3 phút (`resend_email_id IS NULL`) về `SCHEDULED` để gửi lại.
+- **R7 (`rate-limit.js`, `totp-service.js`, `login-service.js`):**
+  - Đếm lượt thử 2FA nguyên tử **trước** khi xác minh (`consume2faTicketAttempt`, `consume2faUserAttempt` dùng upsert của `rate_limit`; giải phóng 1 lượt user trên đăng nhập thành công).
+  - Chống dùng lại TOTP nguyên tử bằng `UPDATE user SET totp_last_step = ?1 WHERE user_id = ?2 AND totp_last_step < ?1` (kiểm `meta.changes === 1`).
+  - Tiêu thụ mã khôi phục nguyên tử bằng compare-and-swap trên chuỗi JSON cũ `UPDATE user SET recovery_codes = ?1 WHERE user_id = ?2 AND recovery_codes = ?3` (kiểm `meta.changes === 1`).
+  - Claim ticket dùng 1 lần nguyên tử qua `INSERT OR IGNORE INTO rate_limit` (`claim2faTicketOnce`) trước khi cấp JWT.
+- **N1 (`kv-const.js`, `security.js`, `session-service.js`):** Lưu `lastActive` của từng phiên sang key KV riêng `session_active:<sessionId>` (không còn ghi đè `auth-uid:<userId>`); đồng thời đọc lại `auth-uid:<userId>` mới nhất trước khi cập nhật `refreshTime` hằng ngày, tránh làm sống lại phiên vừa huỷ.
+- **N2 (`public-service.js`):** Bổ sung rate limit đăng nhập và bắt buộc mã `code` (TOTP/mã khôi phục) trên `/public/genToken` khi tài khoản admin đã bật 2FA.
+- **N3 (`filter-rule-service.js`):** Thêm kiểm `currentFolder !== emailConst.folder.SPAM` để quy tắc Lưu trữ không kéo thư Spam ra Lưu trữ.
+- **N4 (`contact-service.js`):** Giới hạn CSV đầu vào ≤ 1 MB và ≤ 2.000 dòng, khử trùng lặp trong bộ nhớ và ghi theo lô 50 dòng bằng `c.env.db.batch` + `ON CONFLICT(user_id, email) DO UPDATE`.
+- **N5 (`email-service.js`):** `snooze()` chỉ áp dụng cho thư nhận đang ở `inbox` (không gom thư Spam/Archive/Sent khi mở rộng hội thoại); `processDueSnoozedEmails()` chỉ gửi Web Push cho thư nhận (`type === RECEIVE`).
+- **N6 (`audit-service.js`):** `/my/audit` ẩn `ip` và `ua` đối với các dòng có `actorId !== userId` (không lộ IP/UA của admin cho user thường).
+- **N7 (`draft-service.js`, `user-service.js`):** Kiểm hạn mức dung lượng **trước** khi ghi tệp lên R2/KV khi lưu nháp; xoá vĩnh viễn user (`physicsDelete`) dọn luôn bảng `draft` (+ tệp `draft-att/<uid>/...`), `contact` và `reply_template`.
+- **N8 (`docs/deploy.md`):** Ghi chú rõ trong mục `1.1 jwt_secret` ảnh hưởng tới giải mã `totp_secret` 2FA khi đổi `jwt_secret`.
+- **N9 (`layout/index.vue`, `views/setting/index.vue`):** Ẩn nút soạn thư nổi `.compose-fab` ở các trang cài đặt/quản trị/danh bạ trên mobile và tăng khoảng đệm dưới `.setting-page` (`calc(88px + env(safe-area-inset-bottom))`).
+Kiểm tra:
+- `esbuild` kiểm tra cú pháp toàn bộ `mail-worker/src/*.js`: `BACKEND_ESBUILD_OK`
+- `cd mail-vue && pnpm run build`: thành công — `✓ built in 6.58s`
+- `cd mail-worker && unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE && npx vitest run`: **`Test Files 11 passed (11) | Tests 86 passed (86)`** trong `18.94s` (bao gồm các test hồi quy mới cho R3, R4, R5, R6, R7, N2, N5, N6).
+- Chạy thử thực tế trên `wrangler dev` + Chrome headless CDP (đã tắt sạch server sau khi kiểm tra):
+  - **R1:** SW kích hoạt và kiểm soát trang (`controlled: true`, `cachedOk: true` với `redirected: false`); dừng server thật rồi điều hướng tới `/inbox` → hiển thị đúng trang offline `"You are offline — Cloud Mail"` kèm nút `Try again` (không còn lỗi `ERR_FAILED`).
+  - **R2 & N9:** kiểm tra tại `390px` và `1440px`, cả sáng & tối trên `/settings`: `securityTitlePadding = tplTitlePadding = profileTitlePadding = "12px 20px"`, `securityContentPadding = "16px 20px"`, `securityCardBorder = "1px"`, `hasFabOnSettings = false`, `scrollWidth === width` (0 cuộn ngang).
+Cần duyệt: giữ nguyên như round 1 (đề xuất package `uqr` cho mã QR 2FA nếu chủ dự án muốn thêm).
+Việc chủ dự án phải tự làm: giữ nguyên như round 1 (`POST /api/init` cho `v3_10DB` và thử PWA/thông báo trên điện thoại thật).

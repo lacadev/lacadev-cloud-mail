@@ -109,6 +109,25 @@ const en = {
 	pushNoSubscription: 'No active push subscription found on this device',
 	pushTestTitle: 'Test notification',
 	pushTestBody: 'Push notifications are working on this device.',
+	twoFaAlreadyEnabled: 'Two-factor authentication is already enabled',
+	twoFaNotEnabled: 'Two-factor authentication is not enabled',
+	twoFaSetupExpired: '2FA setup session has expired, please try again',
+	twoFaTicketExpired: 'Verification session has expired, please sign in again',
+	invalidTwoFaCode: 'Invalid verification code',
+	currentPwdRequired: 'Please enter your current password',
+	sessionNotFound: 'Session not found',
+	newLoginAlertTitle: 'New sign-in detected',
+	newLoginAlertBody: 'New sign-in from {{device}}, {{country}}',
+	draftNotFound: 'Draft not found',
+	contactExists: 'A contact with this email already exists',
+	contactLimit: 'Maximum 5,000 contacts allowed',
+	contactNotFound: 'Contact not found',
+	emptyTemplateName: 'Template name cannot be empty',
+	templateNameTooLong: 'Template name cannot exceed 60 characters',
+	templateContentTooLarge: 'Template content cannot exceed 100 KB',
+	templateLimit: 'Maximum 50 quick reply templates allowed',
+	templateNotFound: 'Template not found',
+	invalidSnoozeTime: 'Snooze time must be in the future',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send Email",
@@ -142,7 +161,9 @@ const en = {
 		"系统设置": "System Settings",
 		"设置查看": "View Settings",
 		"设置修改": "Change Settings",
-		"发件重置": "Reset Send Count"
+		"发件重置": "Reset Send Count",
+		"审计日志": "Audit Log",
+		"日志查看": "View Audit Log"
 	}
 };
 

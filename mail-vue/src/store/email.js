@@ -16,13 +16,18 @@ export const useEmailStore = defineStore('email', {
             showSpam: false,
             isTrash: false,
             isSpam: false,
+            isArchive: false,
+            isSnoozed: false,
             isScheduled: false,
             expandThread: false
         },
         sendScroll: null,
         trashScroll: null,
         spamScroll: null,
+        archiveScroll: null,
+        snoozedScroll: null,
         scheduledScroll: null,
+        inboxUnreadCount: 0,
     }),
     persist: {
         pick: ['contentData'],

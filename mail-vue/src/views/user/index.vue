@@ -55,6 +55,7 @@
              :style="first ? 'background: transparent' : ''">
           <loading/>
         </div>
+        <div class="users-table-wrap">
         <el-table
             @filter-change="tableFilter"
             :data="users"
@@ -76,9 +77,10 @@
           <el-table-column show-overflow-tooltip :tooltip-formatter="tableRowFormatter" :label="$t('tabEmailAddress')"
                            :min-width="emailWidth">
             <template #default="props">
-              <div style="display: flex;gap: 5px">
+              <div style="display: flex;gap: 5px;align-items: center;">
                 <div class="email-row">{{ props.row.email }}</div>
                 <el-tag type="warning" v-if="props.row.username">L</el-tag>
+                <el-tag type="success" size="small" effect="plain" v-if="Number(props.row.totpEnabled) === 1">2FA</el-tag>
               </div>
             </template>
           </el-table-column>
@@ -133,6 +135,7 @@
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item @click="openSetPwd(props.row)" >{{ $t('chgPwd') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="Number(props.row.totpEnabled) === 1" @click="adminDisable2fa(props.row)">{{ $t('adminDisable2fa') }}</el-dropdown-item>
                     <el-dropdown-item @click="openSetType(props.row)" >{{ $t('perm') }}</el-dropdown-item>
                     <template v-if="props.row.type !== 0">
                       <el-dropdown-item v-if="props.row.isDel !== 1" @click="setStatus(props.row)">
@@ -148,6 +151,53 @@
             </template>
           </el-table-column>
         </el-table>
+        </div>
+        <!-- Mobile Card List (<= 767px) -->
+        <div class="users-cards-wrap">
+          <EmptyState
+              v-if="!first && users.length === 0"
+              :icon="params.email ? 'iconoir:search' : 'si:user-alt-2-line'"
+              :title="params.email ? $t('noSearchResults') : $t('noUsersFound')"
+              :description="params.email ? $t('emptySearchSub') : ''"
+          />
+          <div v-for="row in users" :key="row.userId" class="user-mobile-card">
+            <div class="umc-head">
+              <div class="umc-title-wrap">
+                <span class="umc-email">{{ row.email }}</span>
+                <div class="umc-tags">
+                  <el-tag disable-transitions size="small" v-if="row.isDel === 1" type="info">{{ $t('deleted') }}</el-tag>
+                  <el-tag disable-transitions size="small" v-else-if="row.status === 0" type="primary">{{ $t('active') }}</el-tag>
+                  <el-tag disable-transitions size="small" v-else-if="row.status === 1" type="danger">{{ $t('banned') }}</el-tag>
+                  <el-tag size="small" effect="plain" type="info">{{ toRoleName(row.type) }}</el-tag>
+                  <el-tag v-if="Number(row.totpEnabled) === 1" size="small" effect="plain" type="success">2FA</el-tag>
+                </div>
+              </div>
+              <el-dropdown v-if="!(row.type === 0 && userStore.user.type !== 0)" trigger="click">
+                <button type="button" class="icon-btn" :aria-label="$t('moreActions')" :title="$t('moreActions')">
+                  <Icon icon="mdi:dots-horizontal" width="18" height="18" />
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item @click="openSetPwd(row)">{{ $t('chgPwd') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="Number(row.totpEnabled) === 1" @click="adminDisable2fa(row)">{{ $t('adminDisable2fa') }}</el-dropdown-item>
+                    <el-dropdown-item @click="openSetType(row)">{{ $t('perm') }}</el-dropdown-item>
+                    <template v-if="row.type !== 0">
+                      <el-dropdown-item v-if="row.isDel !== 1" @click="setStatus(row)">{{ setStatusName(row) }}</el-dropdown-item>
+                      <el-dropdown-item v-else @click="restore(row)">{{ $t('restore') }}</el-dropdown-item>
+                    </template>
+                    <el-dropdown-item @click="openAccountList(row.userId)">{{ $t('account') }}</el-dropdown-item>
+                    <el-dropdown-item @click="openDetails(row)">{{ $t('details') }}</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
+            <div class="umc-meta">
+              <span>{{ $t('tabReceived') }}: {{ row.receiveEmailCount }}</span>
+              <span>{{ $t('tabSent') }}: {{ row.sendEmailCount }}</span>
+              <span>{{ $t('tabStorage') }}: {{ formatUserStorage(row) }}</span>
+            </div>
+          </div>
+        </div>
         <div class="pagination" v-if="total > 10">
           <el-pagination
               :size="pageSize"
@@ -426,7 +476,8 @@ import {
   userRestSendCount,
   userRestore,
   userDeleteAccount,
-  userAllAccount
+  userAllAccount,
+  userDisable2fa
 } from '@/request/user.js'
 import {roleSelectUse} from "@/request/role.js";
 import {Icon} from "@iconify/vue";
@@ -542,6 +593,23 @@ function storageCellClass(row) {
   if (pct >= 100) return 'storage-cell is-full';
   if (pct >= 90) return 'storage-cell is-warn';
   return 'storage-cell';
+}
+
+function adminDisable2fa(row) {
+  ElMessageBox.confirm(t('adminDisable2faConfirm', { email: row.email }), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => {
+    userDisable2fa(row.userId).then(() => {
+      row.totpEnabled = 0;
+      ElMessage({
+        message: t('adminDisable2faSuccess'),
+        type: 'success',
+        plain: true
+      });
+    });
+  }).catch(() => {});
 }
 
 roleSelectUse().then(list => {
@@ -1381,6 +1449,73 @@ function adjustWidth() {
   &.is-full {
     color: var(--el-color-danger);
     font-weight: 600;
+  }
+}
+
+.users-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.users-cards-wrap {
+  display: none;
+  padding: 12px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.user-mobile-card {
+  padding: 12px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  background: var(--el-bg-color);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.umc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.umc-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.umc-email {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  word-break: break-all;
+}
+
+.umc-tags {
+  margin-top: 6px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.umc-meta {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 767px) {
+  .users-table-wrap {
+    display: none;
+  }
+
+  .users-cards-wrap {
+    display: flex;
   }
 }
 </style>

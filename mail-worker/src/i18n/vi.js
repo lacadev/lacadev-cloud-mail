@@ -109,6 +109,25 @@ const vi = {
 	pushNoSubscription: 'Chưa bật thông báo đẩy trên thiết bị này',
 	pushTestTitle: 'Thông báo thử nghiệm',
 	pushTestBody: 'Thông báo đẩy đang hoạt động bình thường trên thiết bị này.',
+	twoFaAlreadyEnabled: 'Xác thực 2 lớp đã được bật',
+	twoFaNotEnabled: 'Xác thực 2 lớp chưa được bật',
+	twoFaSetupExpired: 'Phiên thiết lập 2FA đã hết hạn, vui lòng thử lại',
+	twoFaTicketExpired: 'Phiên xác minh đã hết hạn, vui lòng đăng nhập lại',
+	invalidTwoFaCode: 'Mã xác minh không đúng',
+	currentPwdRequired: 'Vui lòng nhập mật khẩu hiện tại',
+	sessionNotFound: 'Không tìm thấy phiên đăng nhập',
+	newLoginAlertTitle: 'Phát hiện đăng nhập mới',
+	newLoginAlertBody: 'Có đăng nhập mới từ {{device}}, {{country}}',
+	draftNotFound: 'Không tìm thấy thư nháp',
+	contactExists: 'Email này đã có trong danh bạ',
+	contactLimit: 'Tối đa 5.000 liên hệ cho mỗi tài khoản',
+	contactNotFound: 'Không tìm thấy liên hệ',
+	emptyTemplateName: 'Tên mẫu không được để trống',
+	templateNameTooLong: 'Tên mẫu không được vượt quá 60 ký tự',
+	templateContentTooLarge: 'Nội dung mẫu không được vượt quá 100 KB',
+	templateLimit: 'Tối đa 50 mẫu trả lời nhanh cho mỗi tài khoản',
+	templateNotFound: 'Không tìm thấy mẫu trả lời',
+	invalidSnoozeTime: 'Thời gian tạm ẩn phải ở trong tương lai',
 	perms: {
 		"邮件": "Thư",
 		"邮件发送": "Gửi thư",
@@ -142,7 +161,9 @@ const vi = {
 		"系统设置": "Cài đặt hệ thống",
 		"设置查看": "Xem cài đặt",
 		"设置修改": "Sửa cài đặt",
-		"发件重置": "Đặt lại số thư gửi"
+		"发件重置": "Đặt lại số thư gửi",
+		"审计日志": "Nhật ký",
+		"日志查看": "Xem nhật ký"
 	}
 };
 

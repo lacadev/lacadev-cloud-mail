@@ -1,14 +1,14 @@
 <template>
-  <el-scrollbar class="scroll">
+  <el-scrollbar class="scroll" :class="{ 'is-collapsed': props.collapsed }">
     <div>
-      <div class="title" >
+      <div class="title" :title="settingStore.settings.title">
         <Icon icon="mdi:email-outline" width="24" height="24" />
-        <div>{{settingStore.settings.title}}</div>
+        <div class="title-label">{{settingStore.settings.title}}</div>
       </div>
       <div v-perm="'email:send'" class="compose-wrap">
-        <el-button type="primary" class="compose-btn" @click="openSend">
+        <el-button type="primary" class="compose-btn" :title="$t('compose')" :aria-label="$t('compose')" @click="openSend">
           <Icon icon="material-symbols:edit-outline-sharp" width="18" height="18" class="compose-icon" />
-          <span>{{ $t('compose') }}</span>
+          <span class="compose-label">{{ $t('compose') }}</span>
         </el-button>
       </div>
       <el-menu :collapse="false" text-color="rgba(255, 255, 255, 0.7)" active-text-color="#ffffff" style="margin-top: 8px">
@@ -16,6 +16,7 @@
                       :class="route.meta.name === 'email' ? 'choose-item' : ''">
           <Icon icon="hugeicons:mailbox-01" width="20" height="20" />
           <span class="menu-name" style="margin-left: 21px">{{$t('inbox')}}</span>
+          <span v-if="emailStore.inboxUnreadCount > 0" class="menu-unread-badge">{{ emailStore.inboxUnreadCount }}</span>
         </el-menu-item>
         <el-menu-item @click="router.push({name: 'send'})" index="send" v-perm="'email:send'"
                       :class="route.meta.name === 'send' ? 'choose-item' : ''">
@@ -36,6 +37,16 @@
                       :class="route.meta.name === 'star' ? 'choose-item' : ''">
           <Icon icon="solar:star-line-duotone" width="20" height="20" />
           <span class="menu-name" style="margin-left: 21px">{{$t('starred')}}</span>
+        </el-menu-item>
+        <el-menu-item @click="router.push({name: 'snoozed'})" index="snoozed"
+                      :class="route.meta.name === 'snoozed' ? 'choose-item' : ''">
+          <Icon icon="mdi:clock-alert-outline" width="20" height="20" />
+          <span class="menu-name" style="margin-left: 21px">{{$t('snoozed')}}</span>
+        </el-menu-item>
+        <el-menu-item @click="router.push({name: 'archive'})" index="archive"
+                      :class="route.meta.name === 'archive' ? 'choose-item' : ''">
+          <Icon icon="mdi:archive-outline" width="20" height="20" />
+          <span class="menu-name" style="margin-left: 21px">{{$t('archive')}}</span>
         </el-menu-item>
         <el-menu-item @click="router.push({name: 'spam'})" index="spam"
                       :class="route.meta.name === 'spam' ? 'choose-item' : ''">
@@ -94,12 +105,17 @@
           </div>
         </div>
 
+        <el-menu-item @click="router.push({name: 'contacts'})" index="contacts"
+                      :class="route.meta.name === 'contacts' ? 'choose-item' : ''">
+          <Icon icon="mdi:account-box-outline" width="20" height="20" />
+          <span class="menu-name" style="margin-left: 21px">{{$t('contacts')}}</span>
+        </el-menu-item>
         <el-menu-item @click="router.push({name: 'setting'})" index="setting"
                       :class="route.meta.name === 'setting' ? 'choose-item' : ''">
           <Icon icon="fluent:settings-48-regular" width="20" height="20" />
           <span class="menu-name" style="margin-left: 21px">{{$t('settings')}}</span>
         </el-menu-item>
-        <div class="manage-title" v-perm="['all-email:query','user:query','role:query','setting:query','analysis:query','reg-key:query']">
+        <div class="manage-title" v-perm="['all-email:query','user:query','role:query','setting:query','analysis:query','reg-key:query','audit:view']">
           <div>{{$t('manage')}}</div>
         </div>
         <el-menu-item @click="router.push({name: 'analysis'})" index="analysis" v-perm="'analysis:query'"
@@ -126,6 +142,11 @@
                       :class="route.meta.name === 'reg-key' ? 'choose-item' : ''">
           <Icon icon="fluent:fingerprint-20-filled" width="22" height="22" />
           <span class="menu-name" style="margin-left: 20px">{{$t('inviteCode')}}</span>
+        </el-menu-item>
+        <el-menu-item @click="router.push({name: 'audit-log'})" index="audit-log" v-perm="'audit:view'"
+                      :class="route.meta.name === 'audit-log' ? 'choose-item' : ''">
+          <Icon icon="mdi:clipboard-text-clock-outline" width="20" height="20" />
+          <span class="menu-name" style="margin-left: 21px">{{$t('auditLog')}}</span>
         </el-menu-item>
         <el-menu-item @click="router.push({name: 'sys-setting'})" index="sys-setting" v-perm="'setting:query'"
                       :class="route.meta.name === 'sys-setting' ? 'choose-item' : ''">
@@ -205,6 +226,13 @@ import {useUserStore} from "@/store/user.js";
 import {LABEL_COLORS, getLabelDotColor, useLabelStore} from "@/store/label.js";
 import {labelAdd, labelDelete, labelSet} from "@/request/label.js";
 import {formatBytes} from "@/utils/file-utils.js";
+
+const props = defineProps({
+  collapsed: {
+    type: Boolean,
+    default: false
+  }
+});
 
 const { t } = useI18n();
 const settingStore = useSettingStore();
@@ -686,6 +714,52 @@ async function submitLabelDialog() {
 
   &.is-full {
     color: var(--el-color-danger);
+  }
+}
+
+.menu-unread-badge {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  line-height: 16px;
+}
+
+.scroll.is-collapsed {
+  width: 64px !important;
+
+  .title {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .title-label,
+  .compose-label,
+  .menu-name,
+  .menu-unread-badge,
+  .labels-section,
+  .manage-title,
+  .storage-meter {
+    display: none !important;
+  }
+
+  .compose-wrap {
+    padding: 0 10px 8px;
+  }
+
+  .compose-btn {
+    padding: 0 !important;
+    width: 44px;
+    height: 44px;
+    justify-content: center;
+  }
+
+  :deep(.el-menu-item) {
+    justify-content: center;
+    padding: 0 !important;
   }
 }
 

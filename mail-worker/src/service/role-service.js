@@ -10,6 +10,7 @@ import user from '../entity/user';
 import verifyUtils from '../utils/verify-utils';
 import { t } from '../i18n/i18n.js';
 import emailUtils from '../utils/email-utils';
+import auditService from './audit-service';
 
 const roleService = {
 
@@ -45,7 +46,13 @@ const roleService = {
 
 		await orm(c).insert(rolePerm).values(rolePermList).run();
 
-
+		await auditService.record(c, {
+			userId: userId || 0,
+			actorId: userId || 0,
+			action: 'admin_role_add',
+			target: name,
+			detail: { roleId: roleRow.roleId }
+		});
 	},
 
 	async roleList(c) {
@@ -94,6 +101,14 @@ const roleService = {
 			await orm(c).insert(rolePerm).values(rolePermList).run();
 		}
 
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId: actorId,
+			actorId,
+			action: 'admin_role_update',
+			target: name,
+			detail: { roleId }
+		});
 	},
 
 	async delete(c, params) {
@@ -117,6 +132,14 @@ const roleService = {
 		await orm(c).delete(rolePerm).where(eq(rolePerm.roleId, roleId)).run();
 		await orm(c).delete(role).where(eq(role.roleId, roleId)).run();
 
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId: actorId,
+			actorId,
+			action: 'admin_role_delete',
+			target: roleRow.name,
+			detail: { roleId }
+		});
 	},
 
 	roleSelectUse(c) {
@@ -134,6 +157,14 @@ const roleService = {
 		}
 		await orm(c).update(role).set({ isDefault: 0 }).run();
 		await orm(c).update(role).set({ isDefault: 1 }).where(eq(role.roleId, params.roleId)).run();
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId: actorId,
+			actorId,
+			action: 'admin_role_set_default',
+			target: roleRow.name,
+			detail: { roleId: params.roleId }
+		});
 	},
 
 	selectById(c, roleId) {

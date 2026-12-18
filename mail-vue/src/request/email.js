@@ -101,6 +101,36 @@ export function emailCancelScheduled(emailIds) {
     return http.delete('/email/scheduled', { params: { emailIds: ids } });
 }
 
+export function emailCancelScheduledPost(emailId) {
+    return http.post('/email/cancel-scheduled', { emailId });
+}
+
+export function emailArchiveList(emailId, size, timeSort, labelId = 0) {
+    const params = { emailId, size, timeSort };
+    if (Number(labelId) > 0) params.labelId = Number(labelId);
+    return http.get('/email/archive', { params });
+}
+
+export function emailArchive(emailIds, expandThread = false) {
+    return http.put('/email/archive', { emailIds, expandThread });
+}
+
+export function emailUnarchive(emailIds, expandThread = false) {
+    return http.put('/email/unarchive', { emailIds, expandThread });
+}
+
+export function emailSnoozedList(size = 30) {
+    return http.get('/email/snoozed', { params: { size } });
+}
+
+export function emailSnooze(emailIds, snoozeUntil, expandThread = false) {
+    return http.put('/email/snooze', { emailIds, snoozeUntil, expandThread });
+}
+
+export function emailUnsnooze(emailIds, expandThread = false) {
+    return http.put('/email/unsnooze', { emailIds, expandThread });
+}
+
 export function emailSend(form, progress) {
     return http.post('/email/send', form, {
         onUploadProgress: (e) => {

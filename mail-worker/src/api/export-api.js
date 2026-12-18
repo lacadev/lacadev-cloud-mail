@@ -2,13 +2,10 @@ import app from '../hono/hono';
 import exportService from '../service/export-service';
 import result from '../model/result';
 import userContext from '../security/user-context';
+import fileUtils from '../utils/file-utils';
 
 function contentDispositionHeader(filename) {
-	const asciiFallback = String(filename || 'download')
-		.replace(/[^\x20-\x7E]+/g, '_')
-		.replace(/["\\]/g, '_');
-	const utf8Encoded = encodeURIComponent(filename || 'download');
-	return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`;
+	return fileUtils.buildContentDisposition('attachment', filename || 'download');
 }
 
 app.get('/email/export/eml', async (c) => {

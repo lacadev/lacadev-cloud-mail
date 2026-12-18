@@ -52,8 +52,112 @@ const dbInit = {
 		await this.v3_7DB(c);
 		await this.v3_8DB(c);
 		await this.v3_9DB(c);
+		await this.v3_10DB(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v3_10DB(c) {
+		const alterStatements = [
+			`ALTER TABLE user ADD COLUMN totp_secret TEXT NOT NULL DEFAULT '';`,
+			`ALTER TABLE user ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0;`,
+			`ALTER TABLE user ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0;`,
+			`ALTER TABLE user ADD COLUMN recovery_codes TEXT NOT NULL DEFAULT '[]';`,
+			`ALTER TABLE user ADD COLUMN undo_send_seconds INTEGER NOT NULL DEFAULT 10;`,
+			`ALTER TABLE user ADD COLUMN auto_add_contacts INTEGER NOT NULL DEFAULT 1;`,
+			`ALTER TABLE user ADD COLUMN keyboard_shortcuts INTEGER NOT NULL DEFAULT 1;`,
+			`ALTER TABLE email ADD COLUMN is_undo_send INTEGER NOT NULL DEFAULT 0;`,
+			`ALTER TABLE email ADD COLUMN snooze_until INTEGER DEFAULT NULL;`,
+			`ALTER TABLE email ADD COLUMN snooze_returned_at INTEGER DEFAULT NULL;`
+		];
+
+		for (const stmt of alterStatements) {
+			try {
+				await c.env.db.prepare(stmt).run();
+			} catch (e) {
+				console.warn(`跳过字段：${e.message}`);
+			}
+		}
+
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS audit_log (
+				log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL DEFAULT 0,
+				actor_id INTEGER NOT NULL DEFAULT 0,
+				action TEXT NOT NULL,
+				target TEXT NOT NULL DEFAULT '',
+				detail TEXT NOT NULL DEFAULT '{}',
+				ip TEXT NOT NULL DEFAULT '',
+				ua TEXT NOT NULL DEFAULT '',
+				create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+			)
+		`).run();
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_audit_log_create_time ON audit_log(create_time)`).run();
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_audit_log_user_id ON audit_log(user_id, create_time)`).run();
+
+		try {
+			await c.env.db.prepare(`
+				INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES
+				(37, '审计日志', NULL, 0, 1, 5.5),
+				(38, '日志查看', 'audit:view', 37, 2, 0)
+			`).run();
+		} catch (e) {
+			console.warn(`跳过数据：${e.message}`);
+		}
+
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS draft (
+				draft_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL,
+				account_id INTEGER NOT NULL DEFAULT 0,
+				to_json TEXT NOT NULL DEFAULT '[]',
+				cc_json TEXT NOT NULL DEFAULT '[]',
+				bcc_json TEXT NOT NULL DEFAULT '[]',
+				subject TEXT NOT NULL DEFAULT '',
+				content TEXT NOT NULL DEFAULT '',
+				reply_email_id INTEGER NOT NULL DEFAULT 0,
+				forward_email_id INTEGER NOT NULL DEFAULT 0,
+				attachments_json TEXT NOT NULL DEFAULT '[]',
+				create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+				update_time DATETIME DEFAULT CURRENT_TIMESTAMP
+			)
+		`).run();
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_draft_user ON draft(user_id, update_time)`).run();
+
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS contact (
+				contact_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL,
+				email TEXT NOT NULL COLLATE NOCASE,
+				name TEXT NOT NULL DEFAULT '',
+				note TEXT NOT NULL DEFAULT '',
+				use_count INTEGER NOT NULL DEFAULT 0,
+				last_used DATETIME,
+				create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+				UNIQUE(user_id, email)
+			)
+		`).run();
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_contact_user_usage ON contact(user_id, use_count DESC, last_used DESC)`).run();
+
+		await c.env.db.prepare(`
+			CREATE TABLE IF NOT EXISTS reply_template (
+				template_id INTEGER PRIMARY KEY AUTOINCREMENT,
+				user_id INTEGER NOT NULL,
+				name TEXT NOT NULL,
+				content TEXT NOT NULL DEFAULT '',
+				sort INTEGER NOT NULL DEFAULT 0,
+				create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+				update_time DATETIME DEFAULT CURRENT_TIMESTAMP
+			)
+		`).run();
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_reply_template_user ON reply_template(user_id, sort, template_id)`).run();
+
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_snooze_until ON email(snooze_until)`).run();
+		await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_user_snooze_returned ON email(user_id, snooze_returned_at)`).run();
 	},
 
 	async v3_9DB(c) {

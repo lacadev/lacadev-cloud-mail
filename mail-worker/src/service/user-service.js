@@ -19,6 +19,12 @@ import reqUtils from '../utils/req-utils';
 import {oauth} from "../entity/oauth";
 import oauthService from "./oauth-service";
 import role from "../entity/role";
+import sessionService from "./session-service";
+import auditService from "./audit-service";
+import draftService from "./draft-service";
+import contact from "../entity/contact";
+import replyTemplate from "../entity/reply-template";
+import userContext from "../security/user-context";
 
 const userService = {
 
@@ -47,6 +53,16 @@ const userService = {
 		user.type = userRow.type;
 		user.threadMode = userRow.threadMode ?? 1;
 		user.pushHideContent = userRow.pushHideContent ?? 0;
+		user.totpEnabled = Number(userRow.totpEnabled || 0);
+		user.undoSendSeconds = Number(userRow.undoSendSeconds ?? 10);
+		user.autoAddContacts = Number(userRow.autoAddContacts ?? 1);
+		user.keyboardShortcuts = Number(userRow.keyboardShortcuts ?? 1);
+		try {
+			const rc = JSON.parse(userRow.recoveryCodes || '[]');
+			user.recoveryCodesCount = Array.isArray(rc) ? rc.length : 0;
+		} catch {
+			user.recoveryCodesCount = 0;
+		}
 		user.storageUsed = Number(userRow.storageUsed || 0);
 		user.storageLimit = Number(roleRow?.storageLimit || 0);
 		user.autoReply = {
@@ -69,13 +85,33 @@ const userService = {
 
 	async resetPassword(c, params, userId) {
 
-		const { password } = params;
+		const { password, currentPassword } = params || {};
 
-		if (password.length < 6) {
+		if (!currentPassword) {
+			throw new BizError(t('currentPwdRequired'));
+		}
+
+		const userRow = await this.selectById(c, userId);
+		if (!userRow) {
+			throw new BizError(t('authExpired'), 401);
+		}
+
+		if (!(await cryptoUtils.verifyPassword(currentPassword, userRow.salt, userRow.password))) {
+			throw new BizError(t('IncorrectPwd'));
+		}
+
+		if (!password || password.length < 6) {
 			throw new BizError(t('pwdMinLength'));
 		}
 		const { salt, hash } = await cryptoUtils.hashPassword(password);
 		await orm(c).update(user).set({ password: hash, salt: salt }).where(eq(user.userId, userId)).run();
+		await sessionService.revokeOthers(c, userId);
+		await auditService.record(c, {
+			userId,
+			actorId: userId,
+			action: 'password_change',
+			target: userRow.email
+		});
 	},
 
 	async updatePreferences(c, params, userId) {
@@ -86,13 +122,27 @@ const userService = {
 		if (params?.pushHideContent !== undefined) {
 			updateData.pushHideContent = Number(params.pushHideContent) ? 1 : 0;
 		}
+		if (params?.undoSendSeconds !== undefined) {
+			const allowed = [0, 5, 10, 20, 30];
+			const val = Number(params.undoSendSeconds);
+			updateData.undoSendSeconds = allowed.includes(val) ? val : 10;
+		}
+		if (params?.autoAddContacts !== undefined) {
+			updateData.autoAddContacts = Number(params.autoAddContacts) ? 1 : 0;
+		}
+		if (params?.keyboardShortcuts !== undefined) {
+			updateData.keyboardShortcuts = Number(params.keyboardShortcuts) ? 1 : 0;
+		}
 		if (Object.keys(updateData).length > 0) {
 			await orm(c).update(user).set(updateData).where(eq(user.userId, userId)).run();
 		}
 		const row = await this.selectById(c, userId);
 		return {
 			threadMode: row?.threadMode ?? 1,
-			pushHideContent: row?.pushHideContent ?? 0
+			pushHideContent: row?.pushHideContent ?? 0,
+			undoSendSeconds: Number(row?.undoSendSeconds ?? 10),
+			autoAddContacts: Number(row?.autoAddContacts ?? 1),
+			keyboardShortcuts: Number(row?.keyboardShortcuts ?? 1)
 		};
 	},
 
@@ -172,10 +222,23 @@ const userService = {
 
 	async physicsDelete(c, params) {
 		let { userIds } = params;
-		userIds = userIds.split(',').map(Number);
+		userIds = userIds.split(',').map(Number).filter(n => Number.isInteger(n) && n > 0);
 		await accountService.physicsDeleteByUserIds(c, userIds);
 		await oauthService.deleteByUserIds(c, userIds);
+		await draftService.deleteAllByUserIds(c, userIds).catch(() => {});
+		if (userIds.length > 0) {
+			await orm(c).delete(contact).where(inArray(contact.userId, userIds)).run().catch(() => {});
+			await orm(c).delete(replyTemplate).where(inArray(replyTemplate.userId, userIds)).run().catch(() => {});
+		}
 		await orm(c).delete(user).where(inArray(user.userId, userIds)).run();
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId: userIds[0] || 0,
+			actorId,
+			action: 'admin_user_delete',
+			target: userIds.join(','),
+			detail: { count: userIds.length }
+		});
 	},
 
 	async list(c, params) {
@@ -289,6 +352,9 @@ const userService = {
 
 			user.storageUsed = Number(user.storageUsed || 0);
 			user.storageLimit = user.email === c.env.admin ? 0 : (storageLimitMap[user.type] || 0);
+			user.totpEnabled = Number(user.totpEnabled || 0);
+			delete user.totpSecret;
+			delete user.recoveryCodes;
 			user.sendAction = sendAction;
 		}
 
@@ -324,9 +390,20 @@ const userService = {
 
 	async setPwd(c, params) {
 
-		const { password, userId } = params;
-		await this.resetPassword(c, { password }, userId);
+		const { password, userId } = params || {};
+		if (!password || password.length < 6) {
+			throw new BizError(t('pwdMinLength'));
+		}
+		const { salt, hash } = await cryptoUtils.hashPassword(password);
+		await orm(c).update(user).set({ password: hash, salt: salt }).where(eq(user.userId, userId)).run();
 		await c.env.kv.delete(KvConst.AUTH_INFO + userId);
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId,
+			actorId,
+			action: 'admin_user_reset_pwd',
+			target: String(userId)
+		});
 	},
 
 	async setStatus(c, params) {
@@ -342,6 +419,14 @@ const userService = {
 		if (status === userConst.status.BAN) {
 			await c.env.kv.delete(KvConst.AUTH_INFO + userId);
 		}
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId,
+			actorId,
+			action: 'admin_user_update_status',
+			target: String(userId),
+			detail: { status }
+		});
 	},
 
 	async setType(c, params) {
@@ -360,6 +445,14 @@ const userService = {
 			.where(eq(user.userId, userId))
 			.run();
 
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId,
+			actorId,
+			action: 'admin_user_update_role',
+			target: String(userId),
+			detail: { roleId: type, roleName: roleRow.name }
+		});
 	},
 
 	async incrUserSendCount(c, quantity, userId) {
@@ -413,6 +506,14 @@ const userService = {
 		await userService.updateUserInfo(c, userId, true);
 
 		await accountService.insert(c, { userId: userId, email, type, name: emailUtils.getName(email) });
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId,
+			actorId,
+			action: 'admin_user_add',
+			target: email,
+			detail: { roleId: type }
+		});
 	},
 
 	async resetDaySendCount(c) {
@@ -439,6 +540,13 @@ const userService = {
 			await emailService.restoreByUserId(c, userId);
 			await accountService.restoreByUserId(c, userId);
 		}
+		const actorId = c.get?.('user')?.userId || 0;
+		await auditService.record(c, {
+			userId,
+			actorId,
+			action: 'admin_user_restore',
+			target: userRow?.email || String(userId)
+		});
 
 	},
 

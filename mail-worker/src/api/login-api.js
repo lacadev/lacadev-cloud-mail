@@ -4,8 +4,16 @@ import result from '../model/result';
 import userContext from '../security/user-context';
 
 app.post('/login', async (c) => {
-	const token = await loginService.login(c, await c.req.json());
-	return c.json(result.ok({ token: token }));
+	const data = await loginService.login(c, await c.req.json());
+	if (data && typeof data === 'object' && data.require2fa) {
+		return c.json(result.ok({ require2fa: true, ticket: data.ticket }));
+	}
+	return c.json(result.ok({ token: data }));
+});
+
+app.post('/login/2fa', async (c) => {
+	const data = await loginService.login2fa(c, await c.req.json());
+	return c.json(result.ok({ token: data.token }));
 });
 
 app.post('/register', async (c) => {

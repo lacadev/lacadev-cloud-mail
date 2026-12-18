@@ -128,5 +128,15 @@ const routers = {
             name: 'analysis',
             menu: true
         }
+    }],
+    'audit:view': [{
+        path: '/audit-log',
+        name: 'audit-log',
+        component: () => import('@/views/audit-log/index.vue'),
+        meta: {
+            title: 'auditLog',
+            name: 'audit-log',
+            menu: true
+        }
     }]
 }

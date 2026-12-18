@@ -14,6 +14,11 @@ export const SEND_WINDOW_SECONDS = 10 * 60;
 export const AUTO_REPLY_DAILY_LIMIT = 50;
 export const AUTO_REPLY_DAY_WINDOW_SECONDS = 24 * 60 * 60;
 
+export const TOTP_TICKET_LIMIT = 5;
+export const TOTP_TICKET_WINDOW_SECONDS = 5 * 60;
+export const TOTP_USER_LIMIT = 10;
+export const TOTP_USER_WINDOW_SECONDS = 15 * 60;
+
 const RATE_LIMIT_PREFIX = 'rl:';
 
 const ATOMIC_UPSERT_SQL = `
@@ -51,6 +56,14 @@ export function sendUserKey(userId) {
 
 export function autoReplyDayKey(userId, dateStr) {
 	return `${RATE_LIMIT_PREFIX}autoreply:user:${userId}:${dateStr}`;
+}
+
+export function totpTicketKey(ticket) {
+	return `${RATE_LIMIT_PREFIX}2fa:ticket:${ticket}`;
+}
+
+export function totpUserKey(userId) {
+	return `${RATE_LIMIT_PREFIX}2fa:user:${userId}`;
 }
 
 const rateLimit = {
@@ -159,6 +172,80 @@ const rateLimit = {
 	async consumeAutoReplyDaily(c, userId, nowMs = Date.now(), limit = AUTO_REPLY_DAILY_LIMIT) {
 		const dateStr = new Date(nowMs).toISOString().slice(0, 10);
 		return this.consume(c.env.db, autoReplyDayKey(userId, dateStr), limit, AUTO_REPLY_DAY_WINDOW_SECONDS, nowMs);
+	},
+
+	async consume2faTicketAttempt(c, ticket) {
+		if (!ticket) return;
+		const res = await this.consume(c.env.db, totpTicketKey(ticket), TOTP_TICKET_LIMIT, TOTP_TICKET_WINDOW_SECONDS);
+		if (!res.allowed) {
+			throw new BizError(t('tooManyAttempts'), 429);
+		}
+	},
+
+	async consume2faUserAttempt(c, userId) {
+		if (!userId) return;
+		const res = await this.consume(c.env.db, totpUserKey(userId), TOTP_USER_LIMIT, TOTP_USER_WINDOW_SECONDS);
+		if (!res.allowed) {
+			throw new BizError(t('tooManyAttempts'), 429);
+		}
+	},
+
+	async release2faUserAttemptOnSuccess(c, userId) {
+		if (!userId) return;
+		try {
+			await c.env.db
+				.prepare(`UPDATE rate_limit SET count = CASE WHEN count > 0 THEN count - 1 ELSE 0 END WHERE rl_key = ?1`)
+				.bind(totpUserKey(userId))
+				.run();
+		} catch (err) {
+			console.error('[rate-limit] release2faUserAttemptOnSuccess failed:', err);
+		}
+	},
+
+	async claim2faTicketOnce(c, ticket, ttlSeconds = 600) {
+		if (!ticket) return false;
+		const nowSec = Math.floor(Date.now() / 1000);
+		const usedKey = `${RATE_LIMIT_PREFIX}2fa:used:${ticket}`;
+		try {
+			const res = await c.env.db
+				.prepare(`INSERT OR IGNORE INTO rate_limit (rl_key, count, reset_at) VALUES (?1, 1, ?2)`)
+				.bind(usedKey, nowSec + ttlSeconds)
+				.run();
+			return Number(res?.meta?.changes || 0) === 1;
+		} catch (err) {
+			console.error('[rate-limit] claim2faTicketOnce failed:', err);
+			return false;
+		}
+	},
+
+	async assert2faAllowed(c, ticket, userId) {
+		if (ticket) {
+			const ticketLimited = await this.isLimited(c.env.db, totpTicketKey(ticket), TOTP_TICKET_LIMIT);
+			if (ticketLimited) {
+				throw new BizError(t('tooManyAttempts'), 429);
+			}
+		}
+		if (userId) {
+			const userLimited = await this.isLimited(c.env.db, totpUserKey(userId), TOTP_USER_LIMIT);
+			if (userLimited) {
+				throw new BizError(t('tooManyAttempts'), 429);
+			}
+		}
+	},
+
+	async record2faFailure(c, ticket, userId) {
+		if (ticket) {
+			await this.increment(c.env.db, totpTicketKey(ticket), TOTP_TICKET_WINDOW_SECONDS);
+		}
+		if (userId) {
+			await this.increment(c.env.db, totpUserKey(userId), TOTP_USER_WINDOW_SECONDS);
+		}
+	},
+
+	async reset2faTicketLimit(c, ticket) {
+		if (ticket) {
+			await this.reset(c.env.db, totpTicketKey(ticket));
+		}
 	}
 };
 

@@ -20,6 +20,14 @@ import { toUtc } from '../utils/date-uitil';
 import { t } from '../i18n/i18n.js';
 import verifyRecordService from './verify-record-service';
 import rateLimit from '../utils/rate-limit';
+import totpService from './totp-service';
+import auditService from './audit-service';
+import {
+	getEntryToken,
+	getRequestCountry,
+	getRequestIp,
+	MAX_SESSIONS
+} from '../utils/session-utils';
 
 const loginService = {
 
@@ -241,6 +249,13 @@ const loginService = {
 
 		if (!await cryptoUtils.verifyPassword(password, userRow.salt, userRow.password) && !noVerifyPwd) {
 			await rateLimit.recordLoginFailure(c, email);
+			await auditService.record(c, {
+				userId: userRow.userId,
+				actorId: userRow.userId,
+				action: 'login_failed',
+				target: userRow.email,
+				detail: { reason: 'wrong_password' }
+			});
 			throw new BizError(t('IncorrectPwd'));
 		}
 
@@ -248,43 +263,131 @@ const loginService = {
 			await rateLimit.resetLoginEmailLimit(c, email);
 		}
 
+		if (Number(userRow.totpEnabled) === 1) {
+			const ticket = uuidv4().replace(/-/g, '') + uuidv4().replace(/-/g, '');
+			await c.env.kv.put(
+				KvConst.LOGIN_2FA_TICKET + ticket,
+				JSON.stringify({ userId: userRow.userId, email: userRow.email, createdAt: Date.now() }),
+				{ expirationTtl: 300 }
+			);
+			return { require2fa: true, ticket };
+		}
+
+		return await this.issueSessionToken(c, userRow);
+	},
+
+	async login2fa(c, params) {
+		const { ticket, code } = params || {};
+		if (!ticket || !code) {
+			throw new BizError(t('invalidTwoFaCode'));
+		}
+
+		// Atomic rate-limit consumption BEFORE verification (prevents parallel brute-force race)
+		await rateLimit.consume2faTicketAttempt(c, ticket);
+
+		const ticketData = await c.env.kv.get(KvConst.LOGIN_2FA_TICKET + ticket, { type: 'json' });
+		if (!ticketData || !ticketData.userId) {
+			throw new BizError(t('twoFaTicketExpired'));
+		}
+
+		await rateLimit.consume2faUserAttempt(c, ticketData.userId);
+
+		const userRow = await userService.selectByIdIncludeDel(c, ticketData.userId);
+		if (!userRow || userRow.isDel === isDel.DELETE || userRow.status === userConst.status.BAN) {
+			await c.env.kv.delete(KvConst.LOGIN_2FA_TICKET + ticket);
+			throw new BizError(t('authExpired'), 401);
+		}
+
+		const check = await totpService.verifyUserCode(c, userRow, code, { consumeRecovery: true });
+		if (!check.valid) {
+			await auditService.record(c, {
+				userId: userRow.userId,
+				actorId: userRow.userId,
+				action: 'login_failed',
+				target: userRow.email,
+				detail: { reason: check.replayed ? 'replayed_2fa' : 'invalid_2fa' }
+			});
+			throw new BizError(t('invalidTwoFaCode'));
+		}
+
+		// Atomically claim single-use ticket in D1 before issuing JWT (prevents concurrent ticket reuse)
+		const claimedTicket = await rateLimit.claim2faTicketOnce(c, ticket);
+		if (!claimedTicket) {
+			throw new BizError(t('twoFaTicketExpired'));
+		}
+
+		await c.env.kv.delete(KvConst.LOGIN_2FA_TICKET + ticket);
+		await rateLimit.reset2faTicketLimit(c, ticket);
+		await rateLimit.release2faUserAttemptOnSuccess(c, userRow.userId);
+
+		if (check.method === 'recovery') {
+			await auditService.record(c, {
+				userId: userRow.userId,
+				actorId: userRow.userId,
+				action: '2fa_recovery_used',
+				target: userRow.email
+			});
+		}
+
+		const jwt = await this.issueSessionToken(c, userRow);
+		return { token: jwt, method: check.method, userId: userRow.userId };
+	},
+
+	async issueSessionToken(c, userRow) {
 		const uuid = uuidv4();
 		const jwt = await JwtUtils.generateToken(c,{ userId: userRow.userId, token: uuid });
+		const nowIso = new Date().toISOString();
+		const sessionObj = {
+			token: uuid,
+			createTime: nowIso,
+			lastActive: nowIso,
+			ua: c?.req?.header?.('user-agent') || '',
+			ip: getRequestIp(c),
+			country: getRequestCountry(c)
+		};
 
 		let authInfo = await c.env.kv.get(KvConst.AUTH_INFO + userRow.userId, { type: 'json' });
 
-		if (authInfo && (authInfo.user.email === userRow.email)) {
-
-			if (authInfo.tokens.length > 10) {
+		if (authInfo && (authInfo.user.email === userRow.email) && Array.isArray(authInfo.tokens)) {
+			while (authInfo.tokens.length >= MAX_SESSIONS) {
 				authInfo.tokens.shift();
 			}
-
-			authInfo.tokens.push(uuid);
-
+			authInfo.tokens.push(sessionObj);
 		} else {
-
 			authInfo = {
-				tokens: [],
+				tokens: [sessionObj],
 				user: userRow,
 				refreshTime: dayjs().toISOString()
 			};
-
-			authInfo.tokens.push(uuid);
-
 		}
 
 		await userService.updateUserInfo(c, userRow.userId);
 
 		await c.env.kv.put(KvConst.AUTH_INFO + userRow.userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
+
+		await auditService.record(c, {
+			userId: userRow.userId,
+			actorId: userRow.userId,
+			action: 'login_success',
+			target: userRow.email,
+			detail: { country: sessionObj.country || '' }
+		});
+		await auditService.checkAndAlertNewLogin(c, userRow);
+
 		return jwt;
 	},
 
 	async logout(c, userId) {
-		const token =userContext.getToken(c);
+		const token = await userContext.getToken(c);
 		const authInfo = await c.env.kv.get(KvConst.AUTH_INFO + userId, { type: 'json' });
-		const index = authInfo.tokens.findIndex(item => item === token);
-		authInfo.tokens.splice(index, 1);
-		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo));
+		if (!authInfo || !Array.isArray(authInfo.tokens)) {
+			return;
+		}
+		const index = authInfo.tokens.findIndex(item => getEntryToken(item) === token);
+		if (index > -1) {
+			authInfo.tokens.splice(index, 1);
+			await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
+		}
 	}
 
 };
